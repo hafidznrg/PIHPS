@@ -110,9 +110,9 @@ class PihpsClient:
                 full_url = str(resp.request.url)
                 if resp.status_code in _RETRYABLE_STATUS:
                     location = resp.headers.get("location")
+                    detail = f" (location={location})" if location else ""
                     raise PihpsError(
-                        f"HTTP {resp.status_code}"
-                        + (f" (location={location})" if location else ""),
+                        f"HTTP {resp.status_code}{detail}",
                         status_code=resp.status_code,
                         url=full_url,
                         retryable=True,
