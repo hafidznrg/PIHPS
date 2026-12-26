@@ -15,7 +15,9 @@ uv run python -m pihps.transform build --raw-dir data -- --select stg_pihps__har
 1. **sync** — daftar `raw/pihps/_manifests/`, unduh manifest, lalu hanya file `ok: true` yang
    tercatat di manifest (respons harga tanpa record dilewati). Inkremental: raw immutable, jadi
    file yang sudah ada di disk (ukuran = `gz_bytes`) tidak diunduh ulang; workflow menyimpan
-   `data/raw` di cache Actions.
+   `data/raw` di cache Actions. File yang gagal diunduh dicoba sekali lagi; bila masih ada yang
+   hilang, run gagal **sebelum** build dan tidak ada yang dipublish (`--allow-missing N` hanya
+   untuk file yang memang hilang permanen dari R2).
 2. **build** — `dbt build` penuh setiap run (seed → model → tes). DuckDB membaca raw lokal;
    model `external` menulis Parquet ke `data/out/`. Memori DuckDB dibatasi di
    `profiles.yml` (`memory_limit`, default 8GB, ubah lewat env `PIHPS_DUCKDB_MEMORY_LIMIT`;
@@ -24,7 +26,9 @@ uv run python -m pihps.transform build --raw-dir data -- --select stg_pihps__har
    (`stg_pihps__manifest_files`, `stg_pihps__harga_raw`); semua model & tes membaca tabel itu.
 3. **publish** — hanya bila tidak ada tes `error`: unggah `data/out/{staging,marts}/` ke R2
    dengan key yang sama, lalu hapus objek basi di prefix itu. `marts/_build.json` mencatat
-   waktu build, git sha, hasil tes, dan profil data.
+   waktu build, git sha, hasil tes, dan profil data. Terakhir diunggah `serving/_publish.json`,
+   sha256 semua file `marts/` & `serving/`; `pihps.serving download` menolak isi R2 yang tidak
+   cocok (publish sedang berjalan atau putus). Workflow hanya publish dari `main`.
 
 ## Model
 
@@ -44,7 +48,8 @@ Keputusan pemodelan:
 
 - **Membaca raw lewat manifest**: glob file raw di-*inner join* ke `stg_pihps__manifest_files`
   (`ok = true`), sehingga file yatim dari run yang crash sebelum menulis manifest diabaikan.
-- **Dedup latest wins**: `row_number()` per kunci, urut `_ingested_at` (= `fetched_at` di
+- **Dedup latest wins**: `row_number()` per kunci (nama komoditas dipetakan ke id lebih dulu,
+  jadi komoditas yang berganti nama tetap satu sel), urut `_ingested_at` (= `fetched_at` di
   manifest) menurun. Nilai kosong terbaru (`'-'`) juga menang — staging mencerminkan versi
   terakhir BI. Komoditas yang hilang dari respons terbaru tidak menghapus versi lama.
 - **`kode_wilayah`** = kunci natural PIHPS: `nasional`, `prov-<id>`, `kab-<id>` (id PIHPS ≠
