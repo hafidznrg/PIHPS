@@ -126,6 +126,54 @@ def test_lagging_region_compared_with_national_on_same_date(serving):
         assert t["selisih_pct_nasional"] == pytest.approx(100 * (t["harga"] - n) / n, abs=0.01)
 
 
+@pytest.fixture(scope="module")
+def serving_parsial(tmp_path_factory):
+    """Pasar tradisional: 29-30 Okt baru 2 dari 6 provinsi melapor (seperti 24-25 Des 2026).
+    Pasar modern: cakupan menetap 2 dari 6 provinsi sejak 14 Sep."""
+    root = tmp_path_factory.mktemp("parsial")
+    lagging = {(p, 1): date(2026, 10, 29) for p in ("12", "13", "14", "16")}
+    lagging |= {(p, 2): date(2026, 9, 14) for p in ("12", "13", "14", "16")}
+    build_demo_raw(root / "raw", start=date(2025, 9, 1), end=END, lagging=lagging)
+    res = dbt_build(root / "raw", root / "out", root / "pihps.duckdb")
+    assert res.success, res.errors
+    export(root / "pihps.duckdb", root / "out")
+    return root / "out/serving"
+
+
+def _pasar(root, kode, jenis_pasar_id):
+    doc = load(root, f"wilayah/{kode}.json")
+    return next(p for p in doc["pasar"] if p["jenis_pasar_id"] == jenis_pasar_id)
+
+
+def test_partial_national_dates_are_held_back(serving_parsial):
+    root = serving_parsial
+    meta = load(root, "meta.json")
+    assert meta["tanggal_acuan"] == "2026-10-28"
+    assert next(c for c in meta["cakupan_nasional"] if c["jenis_pasar_id"] == 1) == {
+        "jenis_pasar_id": 1,
+        "tanggal": "2026-10-28",
+        "n_provinsi": 6,
+        "tanggal_terbaru": "2026-10-30",
+        "n_provinsi_terbaru": 2,
+    }
+    nas = _pasar(root, "nasional", 1)
+    assert {t["tanggal"] for t in nas["terkini"]} == {"2026-10-28"}
+    assert nas["harian"]["tanggal"][-1] == "2026-10-28"
+    # provinsi yang sudah melapor tetap tampil terbaru, dibanding nasional terakhir yang layak
+    for t in _pasar(root, "prov-33", 1)["terkini"]:
+        assert t["tanggal"] == "2026-10-30"
+        n = nas["harian"]["harga"][t["komoditas_id"]][-1]
+        assert t["selisih_pct_nasional"] == pytest.approx(100 * (t["harga"] - n) / n, abs=0.01)
+
+
+def test_lasting_coverage_change_is_accepted_but_not_compared(serving_parsial):
+    """Cakupan baru yang menetap dipakai lagi, tanpa pembanding dari cakupan lama."""
+    for t in _pasar(serving_parsial, "nasional", 2)["terkini"]:
+        assert t["tanggal"] == "2026-10-30"
+        assert t["harga_7h"] is not None and t["harga_30h"] is not None  # sama-sama 2 provinsi
+        assert t["harga_1th"] is None and t["perubahan_pct_1th"] is None  # dulu 6 provinsi
+
+
 def test_peta_and_tren(serving):
     root, _ = serving
     peta = load(root, "peta/pasar_tradisional.json")

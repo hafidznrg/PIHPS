@@ -57,6 +57,16 @@ export interface WilayahMeta extends WilayahRef {
   is_aktif: boolean;
 }
 
+/** Tanggal & jumlah provinsi di balik angka nasional; `tanggal_terbaru` bisa lebih baru bila
+ *  tanggal itu ditahan karena baru sebagian provinsi melapor. */
+export interface CakupanNasional {
+  jenis_pasar_id: JenisPasarId;
+  tanggal: IsoDate;
+  n_provinsi: number;
+  tanggal_terbaru: IsoDate;
+  n_provinsi_terbaru: number;
+}
+
 export interface Meta {
   schema_version: 1;
   dibuat_pada: string;
@@ -73,6 +83,7 @@ export interface Meta {
     sel_outlier: number;
     wilayah: number;
   };
+  cakupan_nasional?: CakupanNasional[] | undefined;
 }
 
 export interface Terkini {

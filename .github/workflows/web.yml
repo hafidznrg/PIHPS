@@ -8,12 +8,12 @@ on:
     workflows: [transform]
     types: [completed]
   workflow_dispatch:
-  # Kode situs / kontrak berubah di main -> terbitkan ulang tanpa menunggu transform berikutnya.
+  # Kode situs berubah di main -> terbitkan ulang tanpa menunggu transform berikutnya. Perubahan
+  # kontrak (serving_schemas) lewat transform dulu supaya datanya ikut versi baru.
   push:
     branches: [main]
     paths:
       - "web/**"
-      - "src/pihps/serving_schemas/**"
       - ".github/workflows/web.yml"
 
 permissions:

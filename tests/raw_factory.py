@@ -209,11 +209,11 @@ def make_demo_handler(
     provinces: set[str],
     *,
     typo: tuple[str, str, date] | None = None,
-    lagging: tuple[str, date] | None = None,
+    lagging: dict[tuple[str, int], date] | None = None,
 ):
     """Server tiruan berdata sintetis. `typo` = (provinsi, nama komoditas, tanggal) diberi
-    salah digit x10 untuk memeragakan deteksi outlier. `lagging` = (provinsi, tanggal): semua
-    harga pasar tradisional kosong sejak tanggal itu (provinsi tertinggal dari nasional)."""
+    salah digit x10 untuk memeragakan deteksi outlier. `lagging` = {(provinsi, jenis
+    pasar): tanggal}: semua harganya kosong sejak tanggal itu (tertinggal dari nasional)."""
     prov_payload = json.loads(PROVINCES)
     prov_payload["data"] = [p for p in prov_payload["data"] if str(p["id"]) in provinces]
     regs = {
@@ -249,13 +249,14 @@ def make_demo_handler(
                     if rec["name"] == typo[1] and key in rec:
                         rec[key] = f"{int(rec[key].replace(',', '')) * 10:,}"
                 body = json.dumps(payload).encode()
-            if lagging and region == f"prov-{lagging[0]}" and pt == 1:
+            since = (lagging or {}).get((q["province_id"], pt)) if not q["regency_id"] else None
+            if since:
                 payload = json.loads(body)
                 for rec in payload["data"]:
                     for key in rec:
                         if key.count("/") == 2:
                             d, m, y = map(int, key.split("/"))
-                            if date(y, m, d) >= lagging[1]:
+                            if date(y, m, d) >= since:
                                 rec[key] = "-"
                 body = json.dumps(payload).encode()
             return httpx.Response(200, content=body)
@@ -267,7 +268,13 @@ def make_demo_handler(
 DEMO_PROVINCES = {"12", "13", "14", "16", "26", "33"}
 
 
-def build_demo_raw(root: Path, *, start: date, end: date) -> None:
+def build_demo_raw(
+    root: Path,
+    *,
+    start: date,
+    end: date,
+    lagging: dict[tuple[str, int], date] | None = None,
+) -> None:
     """Raw demo: backfill nasional+provinsi 4 jenis pasar [start, end] + run harian kab/kota."""
     from datetime import timedelta
 
@@ -280,7 +287,8 @@ def build_demo_raw(root: Path, *, start: date, end: date) -> None:
     common = dict(
         provinces=DEMO_PROVINCES,
         typo=("12", "Beras Kualitas Medium I", typo_day),
-        lagging=("13", last_day),  # DKI Jakarta: provinsi pertama di pemilih wilayah
+        # bawaan: DKI Jakarta (pertama di pemilih wilayah) tertinggal sehari
+        lagging=lagging or {("13", 1): last_day},
     )
     for pt in (1, 2, 3, 4):
         client = PihpsClient(

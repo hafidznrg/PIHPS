@@ -158,6 +158,18 @@ def build_meta(con: Any, generated_at: str, tanggal_acuan: str) -> dict[str, Any
            from fct_harga_harian""",
     )[0]
     stats["wilayah"] = len(wilayah)
+    # Tanggal nasional yang dipakai vs yang terbaru di sumber, supaya web bisa menjelaskan
+    # tanggal yang ditahan karena baru sebagian provinsi melapor.
+    cakupan = _rows(
+        con,
+        """select jenis_pasar_id,
+                  max(tanggal) filter (where is_cukup) as tanggal,
+                  arg_max(n_provinsi, tanggal) filter (where is_cukup) as n_provinsi,
+                  max(tanggal) as tanggal_terbaru,
+                  arg_max(n_provinsi, tanggal) as n_provinsi_terbaru
+           from srv_cakupan_nasional where ada_nasional
+           group by 1 having count(*) filter (where is_cukup) > 0 order by 1""",
+    )
     return {
         "schema_version": SCHEMA_VERSION,
         "dibuat_pada": generated_at,
@@ -168,6 +180,7 @@ def build_meta(con: Any, generated_at: str, tanggal_acuan: str) -> dict[str, Any
         "komoditas": komoditas,
         "wilayah": wilayah,
         "statistik": stats,
+        "cakupan_nasional": cakupan,
     }
 
 

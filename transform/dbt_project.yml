@@ -37,6 +37,11 @@ vars:
   serving_hari_seri_harian: 90
   serving_hari_aktif: 14
   serving_ambang_tetap_pct: 0.5
+  # Cakupan angka nasional (srv_cakupan_nasional): tanggal dipakai bila jumlah provinsi berharga
+  # >= rasio x median N hari publikasi sebelum/sesudahnya (yang lebih kecil).
+  cakupan_min_rasio: 0.8
+  cakupan_jendela: 20
+  cakupan_min_hari_sesudah: 10
 
 models:
   pihps:

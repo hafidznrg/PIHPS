@@ -20,7 +20,7 @@ const meta = getMeta();
 const doc = getWilayah(kode);
 const w = doc.wilayah;
 const isNasional = w.level === "nasional";
-const ctx: RenderCtx = { base: BASE, komoditas: komoditasMap(meta), kategori: meta.kategori, isNasional };
+const ctx: RenderCtx = { base: BASE, komoditas: komoditasMap(meta), kategori: meta.kategori, isNasional, cakupan: meta.cakupan_nasional };
 const pasarMeta = new Map(meta.jenis_pasar.map((p) => [p.id, p]));
 const urutan: JenisPasarId[] = [1, 2, 3, 4];
 const pasarList = [...doc.pasar].sort((a, b) => urutan.indexOf(a.jenis_pasar_id) - urutan.indexOf(b.jenis_pasar_id));
