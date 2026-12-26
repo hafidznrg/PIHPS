@@ -21,6 +21,7 @@ Lihat docs/PLAN.md (F2) dan transform/README.md.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import os
@@ -46,6 +47,10 @@ GRID_ENDPOINT = "GetGridDataDaerah"
 # Prefix keluaran yang dikelola transform. Publish menyinkronkan persis prefix ini.
 OUTPUT_PREFIXES = ("staging/", "marts/", "serving/")
 BUILD_INFO_KEY = "marts/_build.json"
+# Indeks publish: sha256 semua file yang dibaca situs. Diunggah PALING AKHIR, jadi isinya hanya
+# cocok dengan R2 bila publish selesai utuh; `pihps.serving download` memverifikasinya.
+PUBLISH_INDEX_KEY = "serving/_publish.json"
+PUBLISH_INDEX_PREFIXES = ("marts/", "serving/")
 DOWNLOAD_WORKERS = 16
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_ABORTED = 0, 1, 2, 3
@@ -110,6 +115,10 @@ def sync_raw(store: RemoteStore, raw_dir: Path, *, workers: int = DOWNLOAD_WORKE
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".part")
         store.download_file(key, str(tmp))
+        got = tmp.stat().st_size
+        if size is not None and got != size:
+            tmp.unlink()
+            raise OSError(f"ukuran {got} B, seharusnya {size} B")
         tmp.replace(path)
         return True
 
@@ -134,11 +143,15 @@ def sync_raw(store: RemoteStore, raw_dir: Path, *, workers: int = DOWNLOAD_WORKE
             return "downloaded" if fetch(key, size) else "cached"
         except Exception as exc:  # noqa: BLE001 - file hilang dicatat, bukan menghentikan run
             log.warning("gagal mengunduh %s: %s", key, exc)
-            stats.files_missing.append(key)
             return "missing"
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        outcome = Counter(pool.map(fetch_safe, wanted.items()))
+        results = dict(zip(wanted, pool.map(fetch_safe, wanted.items()), strict=True))
+    # Satu putaran ulang berurutan: gangguan R2 sesaat tidak perlu menggagalkan run.
+    for key in [k for k, r in results.items() if r == "missing"]:
+        results[key] = fetch_safe((key, wanted[key]))
+    stats.files_missing = [k for k, r in results.items() if r == "missing"]
+    outcome = Counter(results.values())
     stats.files_downloaded = outcome["downloaded"]
     stats.files_cached = outcome["cached"]
     stats.duration_s = round(time.monotonic() - t0, 1)
@@ -245,13 +258,28 @@ def local_outputs(out_dir: Path) -> dict[str, Path]:
     return files
 
 
+def publish_index(files: dict[str, Path]) -> dict[str, Any]:
+    """Daftar key + sha256 file marts/ & serving/ dari satu build."""
+    return {
+        "dipublish_pada": datetime.now(UTC).isoformat(timespec="seconds"),
+        "git_sha": git_sha(),
+        "files": {
+            key: hashlib.sha256(path.read_bytes()).hexdigest()
+            for key, path in sorted(files.items())
+            if key.startswith(PUBLISH_INDEX_PREFIXES)
+        },
+    }
+
+
 def publish(store: RemoteStore, out_dir: Path, *, workers: int = 8) -> dict[str, Any]:
     """Unggah keluaran build lalu hapus objek basi di prefix keluaran (staging/, marts/).
 
-    Urutan unggah-dulu-baru-hapus: pembaca tidak pernah melihat prefix kosong; paling buruk
-    sesaat melihat partisi lama yang sebentar lagi dihapus.
+    Urutan: data -> hapus objek basi -> `_build.json` -> indeks sha256. Pembaca tidak pernah
+    melihat prefix kosong. Publish yang putus di tengah tidak terlihat sebagai build baru oleh
+    freshness, dan ditolak `pihps.serving download` karena sha256-nya tidak cocok.
     """
     files = local_outputs(out_dir)
+    files.pop(PUBLISH_INDEX_KEY, None)  # selalu dibuat ulang di bawah
     required = ("marts/fct_harga_harian/", "serving/meta.json")
     if not all(any(k.startswith(r) for k in files) for r in required):
         raise RuntimeError(f"keluaran build tidak lengkap di {out_dir}, publish dibatalkan")
@@ -262,16 +290,21 @@ def publish(store: RemoteStore, out_dir: Path, *, workers: int = 8) -> dict[str,
         return path.stat().st_size
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        uploaded_bytes = sum(pool.map(up, files.items()))
+        uploaded_bytes = sum(pool.map(up, [i for i in files.items() if i[0] != BUILD_INFO_KEY]))
     stale = [
         o["Key"]
         for prefix in OUTPUT_PREFIXES
         for o in store.list_objects(prefix)
-        if o["Key"] not in files
+        if o["Key"] not in files and o["Key"] != PUBLISH_INDEX_KEY
     ]
     if stale:
         store.delete_keys(stale)
-    result = {"uploaded": len(files), "uploaded_bytes": uploaded_bytes, "deleted": len(stale)}
+    if BUILD_INFO_KEY in files:
+        uploaded_bytes += up((BUILD_INFO_KEY, files[BUILD_INFO_KEY]))
+    index_path = out_dir / PUBLISH_INDEX_KEY
+    index_path.write_text(json.dumps(publish_index(files), indent=2), encoding="utf-8")
+    uploaded_bytes += up((PUBLISH_INDEX_KEY, index_path))
+    result = {"uploaded": len(files) + 1, "uploaded_bytes": uploaded_bytes, "deleted": len(stale)}
     log.info("publish %s", result)
     return result
 
@@ -523,6 +556,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p_run.add_argument(
         "--notify", choices=["failure", "always", "never"], default="failure", help="Telegram"
     )
+    p_run.add_argument(
+        "--allow-missing",
+        type=int,
+        default=0,
+        metavar="N",
+        help="tetap lanjut bila paling banyak N file raw gagal diunduh (default 0)",
+    )
     p_run.add_argument("--report-out", type=Path, default=Path("transform_report.json"))
     return ap
 
@@ -544,8 +584,33 @@ def _notify(report: str) -> None:
         log.error("notifikasi Telegram gagal: %s", exc)
 
 
+def _fail_incomplete_raw(sync: SyncStats, args: argparse.Namespace) -> int:
+    """Raw tidak lengkap: jangan build & publish, supaya hasil terakhir yang utuh tidak tertimpa."""
+    n = len(sync.files_missing)
+    report = "\n".join(
+        [
+            "❌ PIHPS transform (gagal: raw tidak lengkap)",
+            f"{n} dari {sync.files_wanted} file raw gagal diunduh (batas {args.allow_missing}). "
+            "Tidak ada yang dipublish; R2 & situs tetap memakai build sebelumnya.",
+            *(f"• {k}" for k in sync.files_missing[:8]),
+            "Jalankan ulang workflow transform. Bila file memang hilang permanen dari R2, isi "
+            f"input allow_missing = {n}.",
+        ]
+    )
+    print(report)
+    write_step_summary(report, None)
+    args.report_out.write_text(
+        json.dumps({"sync": sync.as_dict(), "error": "raw tidak lengkap"}, indent=2)
+    )
+    if args.notify != "never":
+        _notify(report)
+    return EXIT_FAILED
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     sync = sync_raw(_store(), args.raw_dir) if args.source == "r2" else None
+    if sync and len(sync.files_missing) > args.allow_missing:
+        return _fail_incomplete_raw(sync, args)
     build = dbt_build(args.raw_dir, args.out_dir, args.db)
     profile = None
     if build.success:

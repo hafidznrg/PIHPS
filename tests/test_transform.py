@@ -8,9 +8,12 @@ import duckdb
 import pytest
 from raw_factory import build_raw, write_run
 
-from pihps.serving import export
+from pihps import transform
+from pihps.serving import InconsistentPublish, download, export
 from pihps.transform import (
+    BUILD_INFO_KEY,
     MANIFEST_PREFIX,
+    PUBLISH_INDEX_KEY,
     dbt_build,
     format_report,
     profile_outputs,
@@ -253,6 +256,36 @@ def test_price_outlier_is_warning_only(tmp_path):
     assert any("assert_lonjakan_harga_harian" in w for w in warned)
 
 
+def test_renamed_commodity_keeps_one_row_per_id(tmp_path):
+    """BI mengganti nama komoditas (id tetap): nama lama & baru di tanggal yang sama = satu sel."""
+    common = dict(price_types=[1], levels=["nasional"])
+    write_run(
+        tmp_path,
+        "20261030T150000",
+        date(2026, 10, 30),
+        start=date(2026, 10, 26),
+        end=date(2026, 10, 30),
+        **common,
+    )
+    write_run(
+        tmp_path,
+        "20261101T150000",
+        date(2026, 11, 1),
+        start=date(2026, 10, 28),
+        end=date(2026, 10, 30),
+        rename={"Telur Ayam Ras Segar": "Telur Ayam Ras"},
+        **common,
+    )
+    res = dbt_build(tmp_path, tmp_path / "out", tmp_path / "pihps.duckdb")
+    assert res.success, res.errors
+    rows = query(
+        tmp_path,
+        f"""select tanggal, nama_komoditas from {STG}
+            where nama_komoditas like 'Telur Ayam Ras%' and level_komoditas = 2 order by 1""",
+    )
+    assert [n for _, n in rows] == ["Telur Ayam Ras Segar"] * 2 + ["Telur Ayam Ras"] * 3
+
+
 # ----------------------------------------------------------- sync & publish
 def test_sync_raw_reads_through_manifest_and_is_incremental(tmp_path):
     remote = tmp_path / "remote"
@@ -290,6 +323,53 @@ def test_sync_raw_records_missing_files(tmp_path):
     assert stats.files_missing == [victim.relative_to(remote).as_posix()]
 
 
+def test_sync_raw_retries_and_rejects_truncated_download(tmp_path):
+    remote = tmp_path / "remote"
+    build_raw(remote)
+
+    class Flaky(DirStore):
+        def download_file(self, key: str, path: str) -> None:
+            first = key not in self.downloads
+            super().download_file(key, path)
+            if first and key.endswith("provinsi=13.json.gz"):
+                Path(path).write_bytes(b"terpotong")
+
+    store = Flaky(remote)
+    stats = sync_raw(store, tmp_path / "local", workers=2)
+    assert stats.files_missing == []
+    assert stats.files_downloaded == stats.files_wanted
+
+
+def test_run_does_not_publish_when_raw_incomplete(tmp_path, monkeypatch):
+    remote = tmp_path / "remote"
+    build_raw(remote)
+    next(remote.glob("raw/pihps/endpoint=grid_daerah/**/provinsi=13.json.gz")).unlink()
+    store = DirStore(remote)
+    sent = []
+    monkeypatch.setattr(transform, "_store", lambda: store)
+    monkeypatch.setattr(transform, "_notify", sent.append)
+    report = tmp_path / "report.json"
+    args = ["run", "--publish", "--notify", "failure", "--report-out", str(report)]
+    args += ["--raw-dir", str(tmp_path / "l"), "--out-dir", str(tmp_path / "o")]
+    args += ["--db", str(tmp_path / "x.duckdb")]
+    monkeypatch.setattr(transform, "dbt_build", lambda *a, **k: pytest.fail("tidak boleh build"))
+    assert transform.main(args) == transform.EXIT_FAILED
+    assert store.uploads == [] and store.deleted == []
+    assert "raw tidak lengkap" in sent[0] and "provinsi=13.json.gz" in sent[0]
+    assert json.loads(report.read_text())["sync"]["files_missing"] == 1
+
+    # izin eksplisit untuk file yang memang hilang permanen: lanjut ke build
+    class Built(Exception):
+        pass
+
+    def build(*a, **k):
+        raise Built
+
+    monkeypatch.setattr(transform, "dbt_build", build)
+    with pytest.raises(Built):
+        transform.cmd_run(transform.build_arg_parser().parse_args([*args, "--allow-missing", "1"]))
+
+
 def test_publish_uploads_and_removes_stale(tmp_path, built):
     root, _ = built
     remote = tmp_path / "remote"
@@ -307,6 +387,54 @@ def test_publish_uploads_and_removes_stale(tmp_path, built):
     assert store.deleted == ["staging/stg_pihps__harga/tahun=2017/bulan=6/data_0.parquet"]
     assert keep.exists()  # raw tidak pernah disentuh
     assert result["deleted"] == 1
+    assert store.uploads[-1] == PUBLISH_INDEX_KEY
+    assert result["uploaded"] == len(store.uploads)
+
+    # publish berikutnya: indeks lama bukan objek basi, _build.json tepat sebelum indeks
+    build_info = root / "out" / BUILD_INFO_KEY
+    build_info.write_text("{}")
+    try:
+        publish(store, root / "out", workers=2)
+    finally:
+        build_info.unlink()
+    assert store.uploads[-2:] == [BUILD_INFO_KEY, PUBLISH_INDEX_KEY]
+    assert len(store.deleted) == 1
+
+
+def test_download_verifies_publish_index(tmp_path, built):
+    root, _ = built
+    remote = tmp_path / "remote"
+    store = DirStore(remote)
+    site = tmp_path / "situs"
+    leftover = site / "serving/wilayah/prov-999.json"
+    leftover.parent.mkdir(parents=True)
+    leftover.write_text("{}")
+
+    # sebelum publish pertama: tidak ada indeks
+    with pytest.raises(InconsistentPublish):
+        download(site, store=store, attempts=1)
+
+    publish(store, root / "out", workers=2)
+    download(site, store=store, attempts=1)
+    assert (site / "marts/dim_wilayah.parquet").exists()
+    assert not leftover.exists()
+
+    # publish putus di tengah: satu file sudah versi baru, indeks masih lama -> ditolak
+    good = (remote / "serving/meta.json").read_bytes()
+    (remote / "serving/meta.json").write_bytes(b'{"build":"lain"}')
+    fresh = tmp_path / "situs2"
+    with pytest.raises(InconsistentPublish, match="serving/meta.json: sha256 berbeda"):
+        download(fresh, store=store, attempts=2, wait_s=0)
+
+    # publish selesai selagi menunggu -> percobaan berikutnya berhasil
+    class Settles(DirStore):
+        def download_file(self, key: str, path: str) -> None:
+            if key == PUBLISH_INDEX_KEY and self.downloads.count(key) == 1:
+                (self.root / "serving/meta.json").write_bytes(good)
+            super().download_file(key, path)
+
+    download(fresh, store=Settles(remote), attempts=2, wait_s=0)
+    assert (fresh / "serving/meta.json").read_bytes() == good
 
 
 def test_publish_refuses_incomplete_output(tmp_path):
