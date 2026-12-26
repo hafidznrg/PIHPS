@@ -40,7 +40,7 @@ raw/pihps/
 | `params` | rentang tanggal, jenis pasar, level, `tipe_laporan` |
 | `summary` | `requests_total`, `http_attempts` (termasuk retry), `succeeded`, `failed`, `records_total`, `bytes_total`, `duration_s`, `silent_failures`, `grid_requests`, `grid_failed`, `grid_empty_by_level`, `empty_or_failed_ratio`, `regencies_by_price_type`, `by_endpoint` |
 | `files[]` | `path`, `endpoint`, `jenis_pasar`, `level`, `level_id`, `url`, `params`, `http_status`, `fetched_at` (UTC), `bytes` & `sha256` (respons mentah sebelum gzip), `gz_bytes`, `records`, `ok`, `error` |
-| `silent_failures[]`, `warnings[]`, `failed_files[]` | detail kegagalan |
+| `silent_failures[]`, `empty_warnings[]`, `warnings[]`, `failed_files[]` | detail kegagalan & peringatan |
 
 `records` = jumlah elemen non-kosong di `data` (respons kosong PIHPS berbentuk `[{}]`).
 Staging sebaiknya hanya membaca file dengan `ok: true` dari manifest run yang dipilih,
@@ -54,8 +54,11 @@ bukan glob buta atas prefix.
    tanpa record, tanpa kolom tanggal, atau semua harga kosong. Respons tetap disimpan untuk
    audit.
 3. **Silent failure rasio**: (request harga gagal + respons HTTP 200 tanpa record di level
-   provinsi & kab/kota) / total request harga (`GetGridDataDaerah`) > 10%. Jumlah kosong per
-   level dicatat di `summary.grid_empty_by_level`, rasionya di `summary.empty_or_failed_ratio`.
+   provinsi & kab/kota) / request harga (`GetGridDataDaerah`) > 10%, dihitung **per jenis
+   pasar** untuk pasar tradisional dan pedagang besar. Pasar modern dan produsen yang melewati
+   ambang hanya dicatat di `empty_warnings[]` dan `warnings[]`; status run tidak berubah.
+   Jumlah kosong dicatat di `summary.grid_empty_by_level` dan `summary.grid_empty_by_price_type`;
+   `summary.empty_or_failed_ratio` = rasio gabungan semua jenis pasar (informasi saja).
 4. Manifest gagal ditulis ke R2.
 
 Ambang rasio diatur dengan `--max-empty-ratio` (default 0,10 untuk run harian; backfill memakai
@@ -66,4 +69,4 @@ berturut-turut, run berhenti (`summary.aborted: true`) agar tidak terus membeban
 menolak. Kode keluar: 0 sukses, 1 gagal, 2 argumen tidak valid, 3 dihentikan (circuit breaker
 atau error tak terduga).
 
-Peringatan (tidak menggagalkan run): jumlah provinsi dari `GetRefProvince` ≠ 34.
+Peringatan (tidak menggagalkan run): pasar modern/produsen melewati ambang kosong; jumlah provinsi dari `GetRefProvince` ≠ 34.

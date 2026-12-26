@@ -321,7 +321,7 @@ def test_empty_above_threshold_is_failed(tmp_path):
     assert m["summary"]["failed"] == 0
     assert m["status"] == "failed"
     [sf] = m["silent_failures"]
-    assert sf["reason"].startswith("0 gagal + 4 kosong dari 35 request")
+    assert sf["reason"].startswith("pasar_tradisional: 0 gagal + 4 kosong dari 35 request")
 
 
 def test_failed_and_empty_are_summed(tmp_path):
@@ -332,7 +332,34 @@ def test_failed_and_empty_are_summed(tmp_path):
     )
     s = m["summary"]
     assert (s["grid_failed"], s["grid_empty_by_level"]["provinsi"]) == (2, 2)
-    assert any(sf["reason"].startswith("2 gagal + 2 kosong") for sf in m["silent_failures"])
+    assert any("2 gagal + 2 kosong" in sf["reason"] for sf in m["silent_failures"])
+
+
+@pytest.mark.parametrize("price_type", [2, 4])
+def test_empty_modern_and_produsen_only_warn(tmp_path, price_type):
+    handler, _ = make_server(empty=set(PROV_IDS[:15]))  # 15/35 = 42,9%
+    m = run_extractor(tmp_path, handler, price_types=[price_type], levels=["nasional", "provinsi"])
+    assert m["status"] == "success"
+    assert m["silent_failures"] == []
+    [w] = m["empty_warnings"]
+    assert "0 gagal + 15 kosong dari 35 request" in w["reason"]
+    assert any(w["reason"] in x for x in m["warnings"])  # ikut ke ringkasan Telegram
+
+
+def test_failed_request_in_modern_still_fails(tmp_path):
+    handler, _ = make_server(fail={("GetGridDataDaerah", PROV_IDS[0])})
+    m = run_extractor(tmp_path, handler, price_types=[2], levels=["nasional", "provinsi"])
+    assert m["status"] == "failed"
+
+
+def test_ratio_is_per_price_type(tmp_path):
+    # 4/35 di tiap jenis pasar: tradisional menggagalkan run, modern hanya peringatan
+    handler, _ = make_server(empty=set(PROV_IDS[:4]))
+    m = run_extractor(tmp_path, handler, price_types=[1, 2], levels=["nasional", "provinsi"])
+    assert m["status"] == "failed"
+    assert [x["jenis_pasar"] for x in m["silent_failures"]] == ["pasar_tradisional"]
+    assert [x["jenis_pasar"] for x in m["empty_warnings"]] == ["pasar_modern"]
+    assert m["summary"]["grid_empty_by_price_type"] == {"pasar_tradisional": 4, "pasar_modern": 4}
 
 
 def test_empty_kabkota_counted_and_regencies_reported(tmp_path):
