@@ -131,6 +131,10 @@ describe("peta & csv", () => {
     expect(nasionalDari(rows)).toBe(Math.round((20000 / 1.1 + 16000 / 0.95) / 2));
     expect(ringkas(rows)?.jumlah).toEqual({ jm: 0, m: 1, s: 0, h: 1, jh: 0 });
   });
+  it("rata-rata nasional hanya memakai provinsi bertanggal terbaru", () => {
+    const tertinggal = { ...rows[0]!, tanggal: "2026-10-29", harga: 50000, selisih_pct_nasional: 0 };
+    expect(nasionalDari([...rows, tertinggal])).toBe(nasionalDari(rows));
+  });
   it("legenda & sorotan peta menyebut jumlah provinsi dan selisih", () => {
     expect(legendaPeta(rows).value).toContain("1 prov");
     const s = sorotanPeta(rows, "/kg").value;

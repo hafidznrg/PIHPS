@@ -33,10 +33,15 @@ export function urutkan(rows: PetaBaris[]): PetaBaris[] {
   return rows.filter((r) => r.is_aktif).sort((a, b) => b.harga - a.harga || a.nama.localeCompare(b.nama, "id"));
 }
 
-/** Rata-rata nasional diturunkan dari harga & selisih tiap provinsi (median, tahan pembulatan). */
+/**
+ * Rata-rata nasional diturunkan dari harga & selisih tiap provinsi (median, tahan pembulatan).
+ * Selisih dihitung pada tanggal harga provinsi itu, jadi hanya tanggal terbaru yang dipakai.
+ */
 export function nasionalDari(rows: PetaBaris[]): number | null {
-  const v = rows
-    .filter((r) => r.is_aktif && r.selisih_pct_nasional != null && r.selisih_pct_nasional > -100)
+  const ada = rows.filter((r) => r.is_aktif && r.selisih_pct_nasional != null && r.selisih_pct_nasional > -100);
+  const terbaru = ada.reduce((m, r) => (r.tanggal > m ? r.tanggal : m), "");
+  const v = ada
+    .filter((r) => r.tanggal === terbaru)
     .map((r) => r.harga / (1 + r.selisih_pct_nasional! / 100))
     .sort((a, b) => a - b);
   if (v.length === 0) return null;

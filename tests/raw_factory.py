@@ -205,9 +205,15 @@ def synthetic_grid(start: date, end: date, region: str, price_type: int) -> byte
     return json.dumps({"data": rows}).encode()
 
 
-def make_demo_handler(provinces: set[str], *, typo: tuple[str, str, date] | None = None):
+def make_demo_handler(
+    provinces: set[str],
+    *,
+    typo: tuple[str, str, date] | None = None,
+    lagging: tuple[str, date] | None = None,
+):
     """Server tiruan berdata sintetis. `typo` = (provinsi, nama komoditas, tanggal) diberi
-    salah digit x10 untuk memeragakan deteksi outlier."""
+    salah digit x10 untuk memeragakan deteksi outlier. `lagging` = (provinsi, tanggal): semua
+    harga pasar tradisional kosong sejak tanggal itu (provinsi tertinggal dari nasional)."""
     prov_payload = json.loads(PROVINCES)
     prov_payload["data"] = [p for p in prov_payload["data"] if str(p["id"]) in provinces]
     regs = {
@@ -243,6 +249,15 @@ def make_demo_handler(provinces: set[str], *, typo: tuple[str, str, date] | None
                     if rec["name"] == typo[1] and key in rec:
                         rec[key] = f"{int(rec[key].replace(',', '')) * 10:,}"
                 body = json.dumps(payload).encode()
+            if lagging and region == f"prov-{lagging[0]}" and pt == 1:
+                payload = json.loads(body)
+                for rec in payload["data"]:
+                    for key in rec:
+                        if key.count("/") == 2:
+                            d, m, y = map(int, key.split("/"))
+                            if date(y, m, d) >= lagging[1]:
+                                rec[key] = "-"
+                body = json.dumps(payload).encode()
             return httpx.Response(200, content=body)
         return httpx.Response(404)
 
@@ -259,7 +274,14 @@ def build_demo_raw(root: Path, *, start: date, end: date) -> None:
     typo_day = end - timedelta(days=40)
     while typo_day.isoweekday() > 5:  # PIHPS hanya terbit di hari kerja
         typo_day -= timedelta(days=1)
-    common = dict(provinces=DEMO_PROVINCES, typo=("12", "Beras Kualitas Medium I", typo_day))
+    last_day = end
+    while last_day.isoweekday() > 5:
+        last_day -= timedelta(days=1)
+    common = dict(
+        provinces=DEMO_PROVINCES,
+        typo=("12", "Beras Kualitas Medium I", typo_day),
+        lagging=("13", last_day),  # DKI Jakarta: provinsi pertama di pemilih wilayah
+    )
     for pt in (1, 2, 3, 4):
         client = PihpsClient(
             min_interval=0,

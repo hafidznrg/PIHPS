@@ -108,6 +108,24 @@ def test_wilayah_terkini_and_series(serving):
     assert trad["bulanan"]["bulan"][0] == "2025-01"
 
 
+def test_lagging_region_compared_with_national_on_same_date(serving):
+    """Wilayah yang tertinggal sehari tetap punya pembanding: nasional pada tanggal itu."""
+    root, _ = serving
+
+    def trad(kode):
+        doc = load(root, f"wilayah/{kode}.json")
+        return next(p for p in doc["pasar"] if p["jenis_pasar_id"] == 1)
+
+    nas = trad("nasional")["harian"]
+    i = nas["tanggal"].index("2026-10-29")
+    rows = trad("prov-13")["terkini"]
+    assert rows
+    for t in rows:
+        assert t["tanggal"] == "2026-10-29" and t["is_aktif"]
+        n = nas["harga"][t["komoditas_id"]][i]
+        assert t["selisih_pct_nasional"] == pytest.approx(100 * (t["harga"] - n) / n, abs=0.01)
+
+
 def test_peta_and_tren(serving):
     root, _ = serving
     peta = load(root, "peta/pasar_tradisional.json")
