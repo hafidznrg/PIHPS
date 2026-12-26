@@ -1,6 +1,6 @@
 # Rencana Project PIHPS Harga Pangan
 
-_Dokumen hidup. Terakhir diperbarui: 26 Des 2026 (aturan kosong per jenis pasar, pembanding nasional per tanggal). Perbarui bagian **Status** dan **Log keputusan**
+_Dokumen hidup. Terakhir diperbarui: 26 Des 2026 (cakupan provinsi angka nasional, pemicu transform dari kode). Perbarui bagian **Status** dan **Log keputusan**
 setiap kali fase selesai atau keputusan berubah._
 
 ## Ringkasan
@@ -42,6 +42,13 @@ di run penuh, 12,1% di run pagi); semua request tetap berhasil dan tersimpan. `w
 nasional (Aceh, pasar tradisional), sehingga situs tertahan di data 23 Des. Keduanya diperbaiki
 26 Des (lihat Log keputusan). Terpisah: 10–11 Des tiga run gagal karena server PIHPS (HTTP
 302/503), pulih sendiri.
+
+Audit 26 Des 2026: beranda sempat menayangkan tren semu ("Cabai Rawit Hijau turun 28,4%") karena
+24–25 Des baru 8 dari 34 provinsi pasar tradisional punya data, sedangkan angka nasional PIHPS
+adalah rata-rata provinsi yang melapor. Perbandingan 8 provinsi yang sama hanya −5,0%. Tanggal
+bercakupan kurang kini tidak dipakai (lihat Log keputusan). Pada riwayat 2017–2026 aturan ini
+menandai 117 dari 9.727 hari-pasar, umumnya hari libur, dan sebagian tidak pernah dilengkapi BI
+(25 Des 2023: 5 provinsi).
 
 F1–F3 diprioritaskan selama kredit sesi cloud Claude Code masih ada (habis 5 Nov 2026, 14.59 WIB).
 
@@ -236,3 +243,6 @@ Detail layout raw: `docs/raw-layout.md`; detail model & tes: `transform/README.m
 | 5 Nov 2026 | Summary backfill: job yang hanya melewati ambang kosong (tanpa request gagal, tanpa circuit breaker, tanpa silent failure lain) = sukses dengan peringatan ⚠️ | Konsisten dengan keputusan 2 Nov (data tahun awal memang jarang); sebelumnya summary selalu merah (37/40, 35/40) walau semua respons tersimpan. Request gagal tetap membuat summary gagal |
 | 26 Des 2026 | Ambang kosong dihitung per jenis pasar; pasar modern & produsen yang melewatinya hanya peringatan (menggantikan rasio gabungan 1 Nov) | Data dua pasar itu memang jarang di sumber; run merah terus-menerus menutupi kegagalan nyata. Per jenis pasar membuat pasar tradisional & pedagang besar lebih ketat karena tidak terencerkan pasar lain |
 | 26 Des 2026 | `selisih_pct_nasional` memakai harga nasional pada tanggal harga wilayah itu, hanya untuk seri aktif (≤ 14 hari); e2e web memilih provinsi yang punya pembanding | Wilayah yang tertinggal sehari kehilangan semua pembanding, dan satu provinsi kosong menahan deploy seluruh situs |
+| 26 Des 2026 | Angka nasional di serving hanya dari tanggal yang provinsinya ≥ 80% dari median 20 hari publikasi sebelum/sesudahnya (yang lebih kecil); tanggal lain dibuang dari terkini, seri, dan tren, tetapi tetap ada di marts. Pembanding dikosongkan bila jumlah provinsi berbeda > 20% | Mencegah perubahan komposisi provinsi tampil sebagai perubahan harga. Median dua arah menerima penyusutan yang menetap (pasar modern sejak 16 Des) setelah ±11 hari publikasi; selama itu angka nasionalnya tertahan di tanggal terakhir yang layak, dan situs menyebutkannya |
+| 26 Des 2026 | `selisih_pct_nasional` memakai harga nasional terakhir pada atau sebelum tanggal harga wilayah, maks. 14 hari (memperluas aturan tanggal-sama hari ini) | Provinsi yang melapor lebih dulu kini bisa lebih baru daripada tanggal nasional yang layak; tanpa ini mereka kehilangan pembanding |
+| 26 Des 2026 | `transform` juga terpicu push ke `main` pada `transform/**`, `transform.py`, `serving.py`, dan skema serving; `web` tidak lagi terpicu langsung oleh skema | Setelah PR #9 situs memakai kode web baru di atas serving lama; perubahan kontrak harus lewat transform dulu, lalu `web` menyusul lewat `workflow_run` |
