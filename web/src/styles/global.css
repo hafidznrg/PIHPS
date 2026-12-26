@@ -685,6 +685,14 @@ p.ubah--na {
 .lama {
   font-style: italic;
 }
+.tabel-peta .lama,
+.batang .lama,
+.alur .lama,
+.sorot-peta .lama {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--teks-redup);
+}
 .kosong {
   margin-top: 16px;
   color: var(--teks-redup);

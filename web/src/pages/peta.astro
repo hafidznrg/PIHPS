@@ -6,7 +6,7 @@ import Base from "../layouts/Base.astro";
 import { getMeta, getPeta, komoditasMap } from "../lib/data";
 import { satuan, tanggalPendek } from "../lib/format";
 import { petaSvg } from "../lib/geo";
-import { kelasPerProvinsi, legendaPeta, ringkas, ringkasPeta, sorotanPeta, tabelPeta } from "../lib/peta";
+import { kelasPerProvinsi, legendaPeta, ringkas, ringkasPeta, sorotanPeta, tabelPeta, tanggalPeta } from "../lib/peta";
 import { BASE, dataUrl } from "../lib/url";
 
 const meta = getMeta();
@@ -17,6 +17,7 @@ const rows = getPeta(awalP.slug).komoditas[awalK] ?? [];
 const sat = satuan(kmap.get(awalK)?.satuan);
 const svg = petaSvg();
 const kelas = kelasPerProvinsi(rows);
+const tanggal = tanggalPeta(rows, meta.tanggal_acuan) || meta.tanggal_acuan;
 const r = ringkas(rows);
 const pos = (kode: string | null | undefined) => {
   const p = svg.provinsi.find((x) => x.kode_bps === kode);
@@ -34,6 +35,7 @@ const clientCtx = {
   pusat: Object.fromEntries(svg.provinsi.map((p) => [p.kode_bps, [+((p.cx / svg.w) * 100).toFixed(2), +((p.cy / svg.h) * 100).toFixed(2)]])),
   dataBase: dataUrl("serving/peta/"),
   base: BASE,
+  acuan: meta.tanggal_acuan,
 };
 ---
 
@@ -43,7 +45,7 @@ const clientCtx = {
   aktif="peta"
 >
   <section class="hero hero--ringkas">
-    <p class="kicker">Antarprovinsi · <time datetime={meta.tanggal_acuan}>{tanggalPendek(meta.tanggal_acuan)}</time></p>
+    <p class="kicker">Antarprovinsi · <time id="peta-tanggal" datetime={tanggal}>{tanggalPendek(tanggal)}</time></p>
     <h1>Peta harga per provinsi</h1>
   </section>
 
@@ -69,7 +71,7 @@ const clientCtx = {
     </div>
 
     <div class="sorot-peta-baris" id="peta-sorot" aria-live="polite">
-      <Fragment set:html={sorotanPeta(rows, sat).value} />
+      <Fragment set:html={sorotanPeta(rows, sat, meta.tanggal_acuan).value} />
     </div>
     <p class="sr-only" id="peta-ringkas">{ringkasPeta(rows)}</p>
 
@@ -108,7 +110,7 @@ const clientCtx = {
       </figure>
       <div>
         <div class="tabel-wadah peta__tabel" id="peta-tabel">
-          <Fragment set:html={tabelPeta(rows, BASE).value} />
+          <Fragment set:html={tabelPeta(rows, BASE, meta.tanggal_acuan).value} />
         </div>
         <button type="button" class="tombol tombol--garis tabel-buka" id="tabel-buka" hidden>Tampilkan semua provinsi</button>
       </div>
@@ -117,8 +119,8 @@ const clientCtx = {
   </section>
 
   <script>
-    import { persen, rupiah, satuan } from "../lib/format";
-    import { KELAS, kelasPerProvinsi, legendaPeta, ringkas, ringkasPeta, sorotanPeta, tabelPeta } from "../lib/peta";
+    import { persen, rupiah, satuan, tanggalPendek } from "../lib/format";
+    import { KELAS, kelasPerProvinsi, legendaPeta, ringkas, ringkasPeta, sorotanPeta, tabelPeta, tanggalPeta } from "../lib/peta";
     import type { PetaBaris, PetaDoc } from "../lib/types";
 
     interface Ctx {
@@ -127,6 +129,7 @@ const clientCtx = {
       pusat: Record<string, [number, number]>;
       dataBase: string;
       base: string;
+      acuan: string;
     }
     const root = document.getElementById("peta")!;
     const ctx = JSON.parse(root.dataset["ctx"]!) as Ctx;
@@ -144,6 +147,7 @@ const clientCtx = {
     const tabel = document.getElementById("peta-tabel")!;
     const sorot = document.getElementById("peta-sorot")!;
     const legenda = document.getElementById("peta-legenda")!;
+    const tanggalEl = document.getElementById("peta-tanggal") as HTMLTimeElement;
     const ringkasEl = document.getElementById("peta-ringkas")!;
 
     const cache = new Map<string, Promise<PetaDoc>>();
@@ -167,10 +171,15 @@ const clientCtx = {
       for (const el of paths) el.setAttribute("class", `prov k-${kelas.get(el.dataset["kode"]!) ?? "na"}`);
       byKode = new Map(rows.filter((r) => r.is_aktif && r.kode_bps).map((r) => [r.kode_bps!, r]));
       sat = satuan(ctx.komoditas[k]?.satuan);
-      sorot.innerHTML = sorotanPeta(rows, sat).value;
+      sorot.innerHTML = sorotanPeta(rows, sat, ctx.acuan).value;
       legenda.innerHTML = legendaPeta(rows).value;
-      tabel.innerHTML = tabelPeta(rows, ctx.base).value;
+      tabel.innerHTML = tabelPeta(rows, ctx.base, ctx.acuan).value;
       ringkasEl.textContent = ringkasPeta(rows) || "Belum ada data provinsi untuk pilihan ini.";
+      const tanggal = tanggalPeta(rows, ctx.acuan);
+      if (tanggal) {
+        tanggalEl.dateTime = tanggal;
+        tanggalEl.textContent = tanggalPendek(tanggal);
+      }
       const r = ringkas(rows);
       penanda.innerHTML = "";
       if (r) {
@@ -239,6 +248,7 @@ const clientCtx = {
         baris(`${rupiah(r.harga)}${sat}`);
         baris(`${persen(r.selisih_pct_nasional)} vs nasional`);
         baris(`${persen(r.perubahan_pct_7h)} dari minggu lalu`);
+        baris(`Harga per ${tanggalPendek(r.tanggal)}`);
       } else baris("Belum ada data aktif");
       tip.hidden = false;
       const box = wadah.getBoundingClientRect();

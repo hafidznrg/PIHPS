@@ -2,6 +2,7 @@
 // sorotan termahal/termurah, legenda, dan tabel.
 import { html, type Raw } from "./html";
 import { persen, rupiah } from "./format";
+import { perTanggal } from "./render";
 import type { PetaBaris } from "./types";
 
 /** Kelas warna: jauh lebih murah, lebih murah, setara, lebih mahal, jauh lebih mahal, tanpa data. */
@@ -78,6 +79,15 @@ export function ringkas(rows: PetaBaris[]): RingkasPeta | null {
   };
 }
 
+/**
+ * Tanggal peta: harga terbaru di antara provinsi aktif, paling jauh tanggal acuan situs. Tanpa
+ * batas itu, satu provinsi yang melapor lebih awal membuat semua provinsi lain tampak tertinggal.
+ */
+export function tanggalPeta(rows: { tanggal: string; is_aktif?: boolean }[], acuan: string): string {
+  const terbaru = rows.reduce((m, r) => (r.is_aktif !== false && r.tanggal > m ? r.tanggal : m), "");
+  return terbaru > acuan ? acuan : terbaru;
+}
+
 /** Kalimat ringkas (teks biasa) untuk pembaca layar & deskripsi. */
 export function ringkasPeta(rows: PetaBaris[]): string {
   const r = ringkas(rows);
@@ -89,15 +99,16 @@ const selisihKata = (s: number | null) =>
   s == null ? "" : Math.abs(s) < 0.05 ? "sama dengan nasional" : `${persen(Math.abs(s), { tanda: false })} ${s > 0 ? "di atas" : "di bawah"} nasional`;
 
 /** Tiga angka utama di atas peta: termahal, termurah, rata-rata nasional. */
-export function sorotanPeta(rows: PetaBaris[], satuan: string): Raw {
+export function sorotanPeta(rows: PetaBaris[], satuan: string, acuan: string): Raw {
   const r = ringkas(rows);
   if (!r) return html`<p class="kosong">Belum ada data provinsi untuk pilihan ini.</p>`;
+  const terbaru = tanggalPeta(rows, acuan);
   const kartu = (label: string, cls: string, b: PetaBaris) =>
     html`<div class="sorot-peta sorot-peta--${cls}" data-kode="${b.kode_bps ?? ""}">
   <p class="sorot-peta__label"><span class="penanda" aria-hidden="true"></span>${label}</p>
   <p class="sorot-peta__nama">${b.nama}</p>
   <p class="sorot-peta__angka">${rupiah(b.harga)}<span class="kartu__satuan">${satuan}</span></p>
-  <p class="sorot-peta__ket">${selisihKata(b.selisih_pct_nasional)}</p>
+  <p class="sorot-peta__ket">${selisihKata(b.selisih_pct_nasional)} ${perTanggal(b.tanggal, terbaru)}</p>
 </div>`;
   return html`${kartu("Termahal", "mahal", r.termahal)}${kartu("Termurah", "murah", r.termurah)}
 <div class="sorot-peta sorot-peta--nas">
@@ -121,13 +132,14 @@ export function legendaPeta(rows: PetaBaris[]): Raw {
   return html`<ul class="legenda" aria-label="Arti warna: dibanding rata-rata nasional">${items}</ul>`;
 }
 
-export function tabelPeta(rows: PetaBaris[], base: string): Raw {
+export function tabelPeta(rows: PetaBaris[], base: string, acuan: string): Raw {
   const aktif = urutkan(rows);
   if (aktif.length === 0) return html`<p class="kosong">Belum ada data provinsi untuk pilihan ini.</p>`;
+  const terbaru = tanggalPeta(rows, acuan);
   const body = aktif.map(
     (r, i) => html`<tr data-kode="${r.kode_bps ?? ""}">
   <td class="angka tabel-peta__no">${i + 1}</td>
-  <td><a href="${base}wilayah/${r.kode_wilayah}/">${r.nama}</a></td>
+  <td><a href="${base}wilayah/${r.kode_wilayah}/">${r.nama}</a>${perTanggal(r.tanggal, terbaru)}</td>
   <td class="angka">${rupiah(r.harga)}</td>
   <td class="angka"><span class="swatch k-${kelasOf(r.selisih_pct_nasional)}" aria-hidden="true"></span>${persen(r.selisih_pct_nasional)}</td>
   <td class="angka tabel-peta__mgg">${persen(r.perubahan_pct_7h)}</td>

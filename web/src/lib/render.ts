@@ -11,6 +11,7 @@ export interface RenderCtx {
   kategori: Kategori[];
   isNasional: boolean;
   cakupan?: CakupanNasional[] | undefined; // hanya dipakai panel nasional
+  acuan?: string | undefined; // tanggal acuan situs (meta.tanggal_acuan)
 }
 
 const ARAH_LABEL: Record<Arah, string> = { naik: "Naik", turun: "Turun", tetap: "Stabil" };
@@ -81,12 +82,20 @@ function bandingNasional(t: Terkini, ctx: RenderCtx): Raw {
   return html`<span class="banding banding--${s > 0 ? "atas" : "bawah"}">${persen(Math.abs(s), { tanda: false })} ${arah} rata-rata nasional</span>`;
 }
 
+/** Tanggal harga terbaru di satu jenis pasar; harga yang lebih tua diberi tanggalnya. */
+export const tanggalPasar = (pasar: PasarWilayah): string => pasar.terkini.reduce((m, t) => (t.tanggal > m ? t.tanggal : m), "");
+
+/** "Harga per 15 Des 2026" bila lebih tua dari harga lain di sekitarnya; selain itu kosong. */
+export function perTanggal(tanggal: string, terbaru: string): Raw {
+  return tanggal < terbaru ? html`<span class="lama">Harga per ${tanggalPendek(tanggal)}</span>` : raw("");
+}
+
 /** Satu baris papan harga. */
-export function kartu(t: Terkini, seri: (number | null)[], ctx: RenderCtx): Raw {
+export function kartu(t: Terkini, seri: (number | null)[], ctx: RenderCtx, terbaru = t.tanggal): Raw {
   const k = ctx.komoditas.get(t.komoditas_id);
   const nama = k?.nama ?? t.komoditas_id;
   const href = `${ctx.base}komoditas/${t.komoditas_id}/`;
-  const lama = !t.is_aktif ? html`<span class="lama">Data terakhir ${tanggalPendek(t.tanggal)}</span>` : raw("");
+  const lama = !t.is_aktif ? html`<span class="lama">Data terakhir ${tanggalPendek(t.tanggal)}</span>` : perTanggal(t.tanggal, terbaru);
   const sub = bandingNasional(t, ctx).value || lama.value ? html`<span class="kartu__sub">${bandingNasional(t, ctx)}${lama}</span>` : raw("");
   return html`<li class="kartu${t.is_aktif ? "" : " kartu--lama"}" data-arah="${t.arah_7h ?? "na"}">
   <a class="kartu__tautan" href="${href}">
@@ -130,11 +139,12 @@ export function penggerak(pasar: PasarWilayah, ctx: RenderCtx): { naik: Terkini 
 /** Semua baris komoditas (level 2) dikelompokkan per kategori, urut sesuai PIHPS. */
 export function gridKomoditas(pasar: PasarWilayah, ctx: RenderCtx): Raw {
   const byId = new Map(pasar.terkini.map((t) => [t.komoditas_id, t]));
+  const terbaru = tanggalPasar(pasar);
   const sections = ctx.kategori
     .map((kat) => {
       const items = kat.komoditas.map((id) => byId.get(id)).filter((t): t is Terkini => t != null);
       if (items.length === 0) return "";
-      const rows = items.map((t) => kartu(t, pasar.harian.harga[t.komoditas_id] ?? [], ctx));
+      const rows = items.map((t) => kartu(t, pasar.harian.harga[t.komoditas_id] ?? [], ctx, terbaru));
       // id unik per jenis pasar: keempat panel pasar ada bersamaan di satu halaman
       const id = `kat-p${pasar.jenis_pasar_id}-${kat.id}`;
       return html`<section class="kategori" aria-labelledby="${id}">
@@ -165,7 +175,7 @@ export function judulInsight(pasar: PasarWilayah, ctx: RenderCtx): string {
     return aktifLevel2(pasar, ctx).length > 0 ? `Harga pangan per ${tanggalPendek(terakhir)}` : `Data harga terakhir ${tanggalPendek(terakhir)}`;
   }
   const nama = ctx.komoditas.get(t.komoditas_id)?.nama ?? t.komoditas_id;
-  return `${nama} ${t.arah_7h === "naik" ? "naik" : "turun"} ${persen(Math.abs(t.perubahan_pct_7h!), { tanda: false })} dalam seminggu`;
+  return `${nama} ${t.arah_7h === "naik" ? "naik" : "turun"} ${persen(Math.abs(t.perubahan_pct_7h!), { tanda: false })} dalam seminggu${t.tanggal < tanggalPasar(pasar) ? ` sampai ${tanggalPendek(t.tanggal)}` : ""}`;
 }
 
 /** "4 naik · 5 turun · 12 stabil" — kalimat pendamping judul. */
@@ -182,7 +192,13 @@ export function hitungHtml(r: Ringkasan): Raw {
 /** Berapa provinsi di balik angka nasional, dan tanggal lebih baru yang ditahan (bila ada). */
 export function cakupanHtml(pasar: PasarWilayah, ctx: RenderCtx): Raw {
   const c = ctx.isNasional ? ctx.cakupan?.find((x) => x.jenis_pasar_id === pasar.jenis_pasar_id) : undefined;
-  if (!c) return raw("");
+  if (!c) {
+    // daerah: satu jenis pasar bisa tertinggal dari yang lain; angkanya jangan dikira hari ini
+    const terbaru = tanggalPasar(pasar);
+    return !ctx.isNasional && ctx.acuan && terbaru < ctx.acuan && aktifLevel2(pasar, ctx).length > 0
+      ? html`<p class="catatan">Data terbaru jenis pasar ini: ${tanggalPendek(terbaru)}.</p>`
+      : raw("");
+  }
   const ditahan =
     c.tanggal_terbaru > c.tanggal
       ? ` Data ${tanggalPendek(c.tanggal_terbaru)} belum dipakai karena baru ada dari ${c.n_provinsi_terbaru} provinsi.`
@@ -203,7 +219,7 @@ interface KartuSorot {
   t: Terkini;
 }
 
-function kartuSorot({ label, t }: KartuSorot, seri: (number | null)[], ctx: RenderCtx): Raw {
+function kartuSorot({ label, t }: KartuSorot, seri: (number | null)[], ctx: RenderCtx, terbaru: string): Raw {
   const k = ctx.komoditas.get(t.komoditas_id);
   const arah = t.arah_7h ?? "na";
   const ubah =
@@ -217,7 +233,7 @@ function kartuSorot({ label, t }: KartuSorot, seri: (number | null)[], ctx: Rend
     <span class="sorot__label">${label}</span>
     <span class="sorot__nama">${k?.nama ?? t.komoditas_id}</span>
     <span class="sorot__harga"><data value="${t.harga}">${rupiah(t.harga)}</data><span class="kartu__satuan">${satuan(k?.satuan)}</span></span>
-    ${ubah}
+    ${ubah}${perTanggal(t.tanggal, terbaru)}
     ${sparkline(seri, { width: 200, height: 40 })}
   </a>
 </li>`;
@@ -268,7 +284,7 @@ export function sorotanHtml(pasar: PasarWilayah, ctx: RenderCtx, timpang: Timpan
     .filter((t) => t.perubahan_pct_30h != null && !dipakai.has(t.komoditas_id))
     .sort((a, b) => Math.abs(b.perubahan_pct_30h!) - Math.abs(a.perubahan_pct_30h!));
   while (kartuList.length < 3 && sebulan.length) tambah("Paling bergerak sebulan", sebulan.shift());
-  const items = kartuList.map((k) => kartuSorot(k, pasar.harian.harga[k.t.komoditas_id] ?? [], ctx));
+  const items = kartuList.map((k) => kartuSorot(k, pasar.harian.harga[k.t.komoditas_id] ?? [], ctx, tanggalPasar(pasar)));
   // kandidat timpang terbesar yang belum tampil di kartu lain (hindari komoditas berulang)
   const tp = timpang.find((t) => !dipakai.has(t.komoditas_id)) ?? timpang[0];
   if (ctx.isNasional && tp) items.push(kartuTimpang(tp, ctx));
