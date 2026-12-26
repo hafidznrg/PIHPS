@@ -330,12 +330,27 @@ def test_client_retries_5xx_then_succeeds(monkeypatch):
 def test_client_does_not_retry_4xx(monkeypatch):
     monkeypatch.setattr("pihps.client.time.sleep", lambda s: None)
     client = PihpsClient(
-        min_interval=0, transport=httpx.MockTransport(lambda r: httpx.Response(302))
+        min_interval=0, transport=httpx.MockTransport(lambda r: httpx.Response(404))
     )
     with pytest.raises(PihpsError) as ei:
         client.fetch("GetRefProvince")
-    assert ei.value.status_code == 302
+    assert ei.value.status_code == 404
     assert client.n_requests == 1
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        httpx.Response(302, headers={"location": "/error"}),
+        httpx.Response(200, content=b"<html>gangguan</html>"),
+    ],
+)
+def test_client_retries_error_page(monkeypatch, bad):
+    monkeypatch.setattr("pihps.client.time.sleep", lambda s: None)
+    responses = iter([bad, httpx.Response(200, content=GRID)])
+    client = PihpsClient(min_interval=0, transport=httpx.MockTransport(lambda r: next(responses)))
+    assert client.fetch("GetGridDataDaerah").body == GRID
+    assert client.n_requests == 2
 
 
 # ------------------------------------------- silent failure: rasio gagal + kosong
@@ -468,3 +483,132 @@ def test_cli_rejects_invalid_thresholds(tmp_path):
 
     assert main(["--local-dir", str(tmp_path), "--max-empty-ratio", "1.5"]) == EXIT_USAGE
     assert main(["--local-dir", str(tmp_path), "--max-consecutive-failures", "0"]) == EXIT_USAGE
+
+
+# --------------------------------------------- pulih sendiri & manifest berkala
+def outage(handler, down):
+    """Bungkus server palsu: request ke-n (mulai 1) dibalas 503 bila down(n, request)."""
+    n = 0
+
+    def wrapped(request):
+        nonlocal n
+        n += 1
+        return httpx.Response(503) if down(n, request) else handler(request)
+
+    return wrapped
+
+
+def make_extractor(tmp_path, handler, levels=("nasional", "provinsi"), **kw):
+    client = PihpsClient(min_interval=0, max_retries=1, transport=httpx.MockTransport(handler))
+    params = RunParams(date(2026, 10, 26), date(2026, 11, 1), [1], list(levels))
+    kw.setdefault("expected_regencies", {1: 3})
+    return Extractor(client, LocalSink(tmp_path), params, RUN_ID, INGEST, **kw)
+
+
+@pytest.fixture
+def sleeps(monkeypatch):
+    out: list[float] = []
+    monkeypatch.setattr("pihps.extract.time.sleep", out.append)
+    return out
+
+
+def test_outage_pauses_then_recovers(tmp_path, sleeps):
+    handler, _ = make_server()
+    # server mati untuk request 10-14 (5 beruntun), lalu normal
+    ext = make_extractor(
+        tmp_path,
+        outage(handler, lambda n, r: 10 <= n <= 14),
+        max_consecutive_failures=5,
+        outage_pauses_s=(300.0, 900.0),
+        retry_wait_s=60.0,
+    )
+    m = ext.run()
+    assert m["status"] == "success"
+    assert sleeps == [300.0, 60.0]  # menunggu server, lalu jeda sebelum putaran ulang
+    assert m["summary"]["recovered"] == 5
+    assert m["summary"]["requests_total"] == 3 + 35  # tidak ada entri ganda di manifest
+    assert len({f["path"] for f in m["files"]}) == 38
+    assert all((tmp_path / f["path"]).exists() for f in m["files"])
+
+
+def test_outage_gives_up_after_all_pauses(tmp_path, sleeps):
+    handler, _ = make_server()
+    ext = make_extractor(
+        tmp_path,
+        outage(handler, lambda n, r: n > 3),
+        max_consecutive_failures=5,
+        outage_pauses_s=(300.0, 900.0),
+    )
+    m = ext.run()
+    assert sleeps == [300.0, 900.0]
+    assert m["summary"]["aborted"] is True and m["status"] == "failed"
+    assert m["summary"]["requests_total"] == 3 + 15
+
+
+def test_recovered_national_still_checked_for_silent_failure(tmp_path, sleeps):
+    handler, _ = make_server(empty_national=True)
+    m = make_extractor(tmp_path, outage(handler, lambda n, r: n == 4)).run()
+    assert m["summary"]["recovered"] == 1
+    assert m["status"] == "failed"
+    assert m["silent_failures"][0]["reason"] == "respons tanpa record"
+
+
+def test_region_list_retried_immediately_never_at_end(tmp_path, sleeps):
+    handler, _ = make_server()
+
+    def is_reg(r):
+        return r.url.path.endswith("GetRefRegency") and r.url.params["ref_prov_id"] == "12"
+
+    seen = []
+
+    def once(n, r):
+        seen.extend([n] if is_reg(r) else [])
+        return is_reg(r) and len(seen) == 1
+
+    levels = ("nasional", "provinsi", "kabkota")
+    m = make_extractor(tmp_path / "a", outage(handler, once), levels).run()
+    assert m["status"] == "success"
+    assert m["summary"]["regencies_by_price_type"] == {"pasar_tradisional": 3}
+
+    # gagal dua kali: kab/kotanya tidak pernah diminta, jadi run tidak boleh jadi sukses
+    seen.clear()
+
+    def twice(n, r):
+        seen.extend([n] if is_reg(r) else [])
+        return is_reg(r) and len(seen) <= 2
+
+    m = make_extractor(tmp_path / "b", outage(handler, twice), levels).run()
+    assert m["status"] == "failed"
+    assert len(seen) == 2
+
+
+def test_checkpoint_manifest_survives_killed_run(tmp_path):
+    """Timeout mematikan proses: manifest sementara sudah berisi file yang tersimpan."""
+    from pihps.transform import wanted_files
+
+    handler, _ = make_server()
+
+    def killed(n, r):
+        if n == 10:
+            raise KeyboardInterrupt
+        return False
+
+    ext = make_extractor(tmp_path, outage(handler, killed), checkpoint_every_s=0.0)
+    with pytest.raises(KeyboardInterrupt):
+        ext.run()
+    m = json.loads((tmp_path / manifest_key(INGEST, RUN_ID)).read_text(encoding="utf-8"))
+    assert m["status"] == "running" and m["run_id"] == RUN_ID
+    files = wanted_files(m)
+    assert len(files) == 9
+    assert all((tmp_path / f["path"]).exists() for f in files)
+
+
+def test_checkpoint_failure_does_not_stop_run(tmp_path):
+    handler, _ = make_server()
+    ext = make_extractor(tmp_path, handler, checkpoint_every_s=0.0)
+
+    def broken(key, obj):
+        raise OSError("R2 mati")
+
+    ext.sink.put_json = broken
+    assert ext.run()["status"] == "success"

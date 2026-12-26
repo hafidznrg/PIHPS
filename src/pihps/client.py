@@ -22,14 +22,22 @@ log = logging.getLogger(__name__)
 
 class PihpsError(RuntimeError):
     def __init__(
-        self, message: str, *, status_code: int | None = None, url: str | None = None
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        url: str | None = None,
+        retryable: bool = False,
     ) -> None:
         super().__init__(message)
+        self.retryable = retryable
         self.status_code = status_code
         self.url = url
 
 
-_RETRYABLE_STATUS = (429, 500, 502, 503, 504)
+# 3xx: endpoint ini tidak pernah redirect saat sehat; saat terganggu server mengalihkan ke
+# halaman error (terlihat Des 2026), jadi layak dicoba lagi. 4xx selain 429 tetap langsung gagal.
+_RETRYABLE_STATUS = (301, 302, 303, 307, 308, 429, 500, 502, 503, 504)
 
 
 @dataclass(frozen=True)
@@ -101,11 +109,15 @@ class PihpsClient:
                 elapsed = time.monotonic() - t0
                 full_url = str(resp.request.url)
                 if resp.status_code in _RETRYABLE_STATUS:
+                    location = resp.headers.get("location")
                     raise PihpsError(
-                        f"HTTP {resp.status_code}", status_code=resp.status_code, url=full_url
+                        f"HTTP {resp.status_code}"
+                        + (f" (location={location})" if location else ""),
+                        status_code=resp.status_code,
+                        url=full_url,
+                        retryable=True,
                     )
                 if resp.status_code != 200:
-                    # 3xx biasanya redirect ke halaman error, jangan di-retry.
                     raise PihpsError(
                         f"HTTP {resp.status_code} untuk {endpoint} "
                         f"(location={resp.headers.get('location')})",
@@ -120,6 +132,7 @@ class PihpsClient:
                         f"Respons {endpoint} bukan JSON: {body[:200]!r}",
                         status_code=resp.status_code,
                         url=full_url,
+                        retryable=True,  # halaman HTML gangguan dengan status 200
                     ) from exc
                 if not isinstance(payload, dict) or "data" not in payload:
                     raise PihpsError(
@@ -138,9 +151,7 @@ class PihpsClient:
                     elapsed_s=round(elapsed, 3),
                 )
             except (httpx.TransportError, PihpsError) as exc:
-                retryable = isinstance(exc, httpx.TransportError) or (
-                    isinstance(exc, PihpsError) and exc.status_code in _RETRYABLE_STATUS
-                )
+                retryable = isinstance(exc, httpx.TransportError) or exc.retryable
                 if not retryable or attempt == self._max_retries:
                     if isinstance(exc, httpx.TransportError):
                         raise PihpsError(
