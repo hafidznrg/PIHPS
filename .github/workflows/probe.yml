@@ -47,7 +47,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Alert on failure
-        if: failure()
+        if: failure() || cancelled()
         env:
           TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -55,4 +55,4 @@ jobs:
         run: |
           curl -sS -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${CHAT}" \
-            --data-urlencode "text=❌ Workflow ${GITHUB_WORKFLOW} gagal: ${URL}" > /dev/null
+            --data-urlencode "text=❌ Workflow ${GITHUB_WORKFLOW} gagal, timeout, atau dibatalkan: ${URL}" > /dev/null

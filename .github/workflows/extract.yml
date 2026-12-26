@@ -86,7 +86,7 @@ jobs:
       # Extractor sudah mengirim ringkasan ke Telegram di setiap run; ini jaring pengaman
       # untuk kegagalan sebelum extractor jalan (install, secret hilang, timeout).
       - name: Alert on crash
-        if: failure() && hashFiles('extract_manifest.json') == ''
+        if: (failure() || cancelled()) && hashFiles('extract_manifest.json') == ''
         env:
           TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -94,4 +94,4 @@ jobs:
         run: |
           curl -sS -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${CHAT}" \
-            --data-urlencode "text=❌ Workflow ${GITHUB_WORKFLOW} gagal sebelum manifest ditulis: ${URL}" > /dev/null
+            --data-urlencode "text=❌ Workflow ${GITHUB_WORKFLOW} gagal, timeout, atau dibatalkan sebelum manifest ditulis: ${URL}" > /dev/null
