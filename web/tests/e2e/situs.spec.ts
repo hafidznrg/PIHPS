@@ -52,8 +52,18 @@ test("ganti jenis pasar langsung menampilkan panel yang sudah dirender", async (
 
 test("pilih wilayah membuka halaman provinsi dengan perbandingan nasional", async ({ page }) => {
   await page.goto("./");
-  const opsi = page.locator("#pilih-wilayah optgroup[label='Provinsi'] option").first();
-  const kode = await opsi.getAttribute("value");
+  // Provinsi pertama yang punya pembanding di data: satu provinsi bisa saja kosong di sumber.
+  const res = await page.request.get("./data/serving/peta/pasar_tradisional.json");
+  expect(res.ok()).toBe(true);
+  const peta = (await res.json()) as {
+    komoditas: Record<string, { kode_wilayah: string; is_aktif: boolean; selisih_pct_nasional: number | null }[]>;
+  };
+  const kode = Object.entries(peta.komoditas)
+    .filter(([id]) => id.startsWith("com_"))
+    .flatMap(([, rows]) => rows)
+    .find((r) => r.is_aktif && r.selisih_pct_nasional != null)?.kode_wilayah;
+  expect(kode, "minimal satu provinsi punya pembanding nasional").toBeTruthy();
+  const opsi = page.locator(`#pilih-wilayah optgroup[label='Provinsi'] option[value='${kode}']`);
   const nama = (await opsi.textContent())!.replace(" (data lama)", "");
   await page.selectOption("#pilih-wilayah", kode!);
   await expect(page).toHaveURL(new RegExp(`/wilayah/${kode}/$`));

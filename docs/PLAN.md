@@ -1,6 +1,6 @@
 # Rencana Project PIHPS Harga Pangan
 
-_Dokumen hidup. Terakhir diperbarui: 5 Nov 2026 (backfill kab/kota selesai, transform OOM diperbaiki). Perbarui bagian **Status** dan **Log keputusan**
+_Dokumen hidup. Terakhir diperbarui: 26 Des 2026 (aturan kosong per jenis pasar, pembanding nasional per tanggal). Perbarui bagian **Status** dan **Log keputusan**
 setiap kali fase selesai atau keputusan berubah._
 
 ## Ringkasan
@@ -34,6 +34,14 @@ hijau: 27,8 juta baris staging, publish 371 file (133,5 MB) ke R2, Telegram terk
 build + deploy hijau. `extract` harian dan `freshness` hijau. Run terjadwal GitHub Actions terlambat ±9,5–10 jam (extract 17.36 UTC,
 freshness 20.30 UTC pada 2 Nov), sehingga data di web baru diperbarui sekitar 00.30–01.00 WIB hari
 berikutnya. Mitigasi sejak 3 Nov: run pagi ringan (nasional + provinsi) ditambah run sore penuh.
+
+Gangguan 22–26 Des 2026: `extract` merah sejak run 22 Des 00.58 WIB karena PIHPS berhenti
+mengembalikan data pasar modern untuk 13 provinsi dan 17 kab/kota tambahan (rasio kosong 10,4%
+di run penuh, 12,1% di run pagi); semua request tetap berhasil dan tersimpan. `web` merah sejak
+24 Des karena pembanding nasional hilang untuk wilayah yang tanggal datanya tertinggal dari
+nasional (Aceh, pasar tradisional), sehingga situs tertahan di data 23 Des. Keduanya diperbaiki
+26 Des (lihat Log keputusan). Terpisah: 10–11 Des tiga run gagal karena server PIHPS (HTTP
+302/503), pulih sendiri.
 
 F1–F3 diprioritaskan selama kredit sesi cloud Claude Code masih ada (habis 5 Nov 2026, 14.59 WIB).
 
@@ -139,7 +147,7 @@ Detail layout raw: `docs/raw-layout.md`; detail model & tes: `transform/README.m
 | Kondisi | Deteksi | Alert |
 | --- | --- | --- |
 | Workflow gagal / crash | `if: failure()` | Telegram + link run |
-| Kegagalan senyap | Nasional pasar tradisional kosong, atau (gagal + kosong) / total request harga > 10% | Run berstatus gagal |
+| Kegagalan senyap | Nasional pasar tradisional kosong, atau (gagal + kosong) / request harga > 10% di pasar tradisional atau pedagang besar (pasar modern & produsen: peringatan) | Run berstatus gagal |
 | Data basi | Workflow `freshness` (17.47 WIB): harga nasional pasar tradisional terbaru > 3 hari kerja (di luar libur nasional & cuti bersama), atau `marts/_build.json` > 30 jam | Run gagal + Telegram |
 | Cron tidak jalan | Ringkasan harian (selalu dikirim, sukses maupun gagal) tidak masuk | Ketiadaan pesan |
 | Kualitas data | dbt tests: unik, not null, relationships, harga raw terparse (error); rentang harga wajar, lonjakan, kelengkapan nasional (warn) | Error: workflow `transform` gagal, publish dibatalkan, Telegram. Warn: tetap publish, jumlah di ringkasan Telegram |
@@ -226,3 +234,5 @@ Detail layout raw: `docs/raw-layout.md`; detail model & tes: `transform/README.m
 | 3 Nov 2026 | Backfill kab/kota dijalankan dengan daftar `GetRefRegency` kondisi sekarang: workflow `backfill` yang ada, `levels=kabkota`, 2017-06-01 → 2026-10-31, matriks 40 job, `max-parallel: 1` | Diputuskan pemilik project. Tanpa perubahan kode; kab/kota yang sudah hilang dari daftar PIHPS tidak terambil (keterbatasan didokumentasikan). Kapasitas cukup: transform 3,5 dari 60 menit, situs 14,7 MB |
 | 5 Nov 2026 | DuckDB dibatasi di `profiles.yml`: `memory_limit` 8GB (env `PIHPS_DUCKDB_MEMORY_LIMIT`), `preserve_insertion_order: false`; `stg_pihps__manifest_files` & `stg_pihps__harga_raw` jadi tabel (JSON di-parse sekali) | Transform OOM setelah kab/kota masuk. Direproduksi dengan raw sintetis seukuran produksi (38 juta baris): RSS puncak 11,8 GB pada batas default. Sesudah perbaikan, dengan batas 5 GB: RSS 5,4 GB, 404 detik (data 1×) dan 897 detik (data 2×, 67 juta baris), jadi ada ruang tumbuh. Di Actions dengan data nyata: dbt 243 detik (sebelumnya gagal setelah ±5,5 menit) |
 | 5 Nov 2026 | Summary backfill: job yang hanya melewati ambang kosong (tanpa request gagal, tanpa circuit breaker, tanpa silent failure lain) = sukses dengan peringatan ⚠️ | Konsisten dengan keputusan 2 Nov (data tahun awal memang jarang); sebelumnya summary selalu merah (37/40, 35/40) walau semua respons tersimpan. Request gagal tetap membuat summary gagal |
+| 26 Des 2026 | Ambang kosong dihitung per jenis pasar; pasar modern & produsen yang melewatinya hanya peringatan (menggantikan rasio gabungan 1 Nov) | Data dua pasar itu memang jarang di sumber; run merah terus-menerus menutupi kegagalan nyata. Per jenis pasar membuat pasar tradisional & pedagang besar lebih ketat karena tidak terencerkan pasar lain |
+| 26 Des 2026 | `selisih_pct_nasional` memakai harga nasional pada tanggal harga wilayah itu, hanya untuk seri aktif (≤ 14 hari); e2e web memilih provinsi yang punya pembanding | Wilayah yang tertinggal sehari kehilangan semua pembanding, dan satu provinsi kosong menahan deploy seluruh situs |

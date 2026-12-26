@@ -114,11 +114,13 @@ def summarize(
             problems.append(f"• {job['name']}: tidak ada manifest (dibatalkan/crash)")
             continue
         s = m["summary"]
-        if m["status"] == "success":
+        # Pasar modern/produsen melewati ambang: status sukses + `empty_warnings`.
+        empty_warnings = m.get("empty_warnings", [])
+        if m["status"] == "success" and not empty_warnings:
             totals["success"] += 1
-        elif only_empty_ratio(m):
+        elif m["status"] == "success" or only_empty_ratio(m):
             totals["warned"] += 1
-            reasons = "; ".join(sf["reason"] for sf in m["silent_failures"])
+            reasons = "; ".join(x["reason"] for x in empty_warnings + m["silent_failures"])
             warnings.append(f"• {job['name']}: {reasons}")
         else:
             totals["failed"] += 1

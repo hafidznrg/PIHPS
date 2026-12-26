@@ -59,9 +59,10 @@ gabung as (
     {% endfor %}
 ),
 
+-- semua tanggal, bukan hanya yang terbaru: wilayah bisa tertinggal beberapa hari dari nasional
 nasional as (
     select jenis_pasar_id, komoditas_id, tanggal, harga as harga_nasional
-    from gabung
+    from {{ ref('srv_harga_bersih') }}
     where kode_wilayah = 'nasional'
 )
 
@@ -78,8 +79,8 @@ select
         when g.harga > g.harga_7h then 'naik'
         else 'turun'
     end as arah_7h,
-    -- dibanding rata-rata nasional pada tanggal yang sama (hanya bila tanggalnya sama)
-    case when n.tanggal = g.tanggal and g.kode_wilayah <> 'nasional'
+    -- dibanding rata-rata nasional pada tanggal harga wilayah itu; seri tidak aktif dilewati
+    case when g.is_aktif and g.kode_wilayah <> 'nasional'
         then {{ persen('g.harga', 'n.harga_nasional') }} end as selisih_pct_nasional
 from gabung as g
-left join nasional as n using (jenis_pasar_id, komoditas_id)
+left join nasional as n using (jenis_pasar_id, komoditas_id, tanggal)

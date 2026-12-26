@@ -115,6 +115,15 @@ def test_summarize_empty_ratio_only_is_warning():
     assert "job gagal" not in report
 
 
+def test_summarize_success_with_empty_warnings_is_warned():
+    jobs = plan_jobs(date(2026, 1, 1), date(2026, 3, 31), [4])
+    m = _manifest(4, jobs[0]["start"], jobs[0]["end"], empty=60)
+    m["empty_warnings"] = [RATIO_SF]
+    report, ok, totals = summarize(jobs, [m])
+    assert ok and (totals["success"], totals["warned"]) == (0, 1)
+    assert "• produsen-2026: 0 gagal + 60 kosong" in report
+
+
 def test_summarize_empty_ratio_with_failures_stays_failed():
     jobs = plan_jobs(date(2026, 1, 1), date(2026, 3, 31), [4])
     sentinel = {"check": "grid_daerah nasional pasar_tradisional", "reason": "respons kosong"}

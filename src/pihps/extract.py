@@ -46,9 +46,12 @@ MIN_INTERVAL_S = 1.5
 MAX_SINGLE_CHUNK_DAYS = 31
 # Jenis pasar acuan untuk deteksi silent failure (lihat check_silent_failure).
 SENTINEL_PRICE_TYPE = 1
-# Ambang silent failure kedua (docs/PLAN.md): (gagal + kosong) / total request harga.
+# Ambang silent failure kedua (docs/PLAN.md): (gagal + kosong) / request harga, dihitung per
+# jenis pasar supaya lonjakan di satu pasar tidak tersamarkan oleh pasar lain.
 MAX_EMPTY_OR_FAILED_RATIO = 0.10
 EMPTY_COUNTED_LEVELS = ("provinsi", "kabkota")
+# Pasar modern & produsen memang jarang terisi di sumber: melewati ambang = peringatan saja.
+WARN_ONLY_PRICE_TYPES = (2, 4)
 # Nama cek silent failure rasio; dipakai pihps.backfill untuk membedakan "hanya kosong".
 RATIO_CHECK = "rasio (gagal + kosong) / request harga"
 # Circuit breaker: hentikan run setelah sekian kegagalan beruntun (server menolak/mati,
@@ -222,6 +225,7 @@ class Extractor:
     files: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     silent_failures: list[dict[str, Any]] = field(default_factory=list)
+    empty_warnings: list[dict[str, Any]] = field(default_factory=list)
     provinces: list[dict[str, Any]] = field(default_factory=list)
     max_empty_ratio: float = MAX_EMPTY_OR_FAILED_RATIO
     max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES
@@ -445,10 +449,12 @@ class Extractor:
             log.error("SILENT FAILURE %s", item)
 
     def _grid_quality(self) -> dict[str, Any]:
-        """Aturan silent failure kedua: (gagal + kosong) / total request harga > 10%.
+        """Aturan silent failure kedua: (gagal + kosong) / request harga > 10% per jenis pasar.
 
         "Kosong" = HTTP 200 dan tersimpan, tetapi tanpa record, dihitung di level provinsi
-        dan kab/kota. "Gagal" = request harga yang gagal di level mana pun.
+        dan kab/kota. "Gagal" = request harga yang gagal di level mana pun. Pasar modern &
+        produsen (`WARN_ONLY_PRICE_TYPES`) hanya menghasilkan peringatan; request yang gagal
+        tetap menggagalkan run lewat `failed_files`.
         """
         grid = [f for f in self.files if f["endpoint"] == "GetGridDataDaerah"]
         empty_by_level = {
@@ -458,18 +464,36 @@ class Extractor:
         n_failed = sum(1 for f in grid if not f["ok"])
         n_empty = sum(empty_by_level[lv] for lv in EMPTY_COUNTED_LEVELS)
         ratio = (n_failed + n_empty) / len(grid) if grid else 0.0
-        if ratio > self.max_empty_ratio:
+        empty_by_price_type: dict[str, int] = {}
+        for pt in self.params.price_types:
+            slug = PRICE_TYPES[pt]
+            sub = [f for f in grid if f["jenis_pasar"] == slug]
+            failed = sum(1 for f in sub if not f["ok"])
+            empty = sum(
+                1
+                for f in sub
+                if f["level"] in EMPTY_COUNTED_LEVELS and f["ok"] and f["records"] == 0
+            )
+            empty_by_price_type[slug] = empty
+            sub_ratio = (failed + empty) / len(sub) if sub else 0.0
+            if sub_ratio <= self.max_empty_ratio:
+                continue
             item = {
                 "check": RATIO_CHECK,
+                "jenis_pasar": slug,
                 "start_date": self.params.start.isoformat(),
                 "end_date": self.params.end.isoformat(),
                 "reason": (
-                    f"{n_failed} gagal + {n_empty} kosong dari {len(grid)} request = "
-                    f"{ratio:.1%} > {self.max_empty_ratio:.0%}"
+                    f"{slug}: {failed} gagal + {empty} kosong dari {len(sub)} request = "
+                    f"{sub_ratio:.1%} > {self.max_empty_ratio:.0%}"
                 ),
             }
-            self.silent_failures.append(item)
-            log.error("SILENT FAILURE %s", item)
+            if pt in WARN_ONLY_PRICE_TYPES:
+                self.empty_warnings.append(item)
+                self.warn(f"banyak respons kosong, {item['reason']}")
+            else:
+                self.silent_failures.append(item)
+                log.error("SILENT FAILURE %s", item)
         regencies_by_price_type: dict[str, int] = {}
         for f in self.files:
             if f["endpoint"] == "GetRefRegency" and f["ok"]:
@@ -481,6 +505,7 @@ class Extractor:
             "grid_requests": len(grid),
             "grid_failed": n_failed,
             "grid_empty_by_level": empty_by_level,
+            "grid_empty_by_price_type": empty_by_price_type,
             "empty_or_failed_ratio": round(ratio, 4),
             "regencies_by_price_type": regencies_by_price_type,
         }
@@ -537,6 +562,7 @@ class Extractor:
                 "by_endpoint": _count_by(self.files),
             },
             "silent_failures": self.silent_failures,
+            "empty_warnings": self.empty_warnings,
             "warnings": self.warnings,
             "failed_files": [
                 {k: f[k] for k in ("endpoint", "jenis_pasar", "level", "level_id", "error")}
@@ -640,8 +666,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--max-empty-ratio",
         type=float,
         default=MAX_EMPTY_OR_FAILED_RATIO,
-        help="ambang (gagal + kosong) / request harga sebelum run dianggap gagal "
-        f"(default {MAX_EMPTY_OR_FAILED_RATIO}; backfill memakai nilai lebih longgar)",
+        help="ambang (gagal + kosong) / request harga per jenis pasar sebelum run dianggap gagal "
+        f"(default {MAX_EMPTY_OR_FAILED_RATIO}; backfill memakai nilai lebih longgar). "
+        "Pasar modern & produsen: peringatan saja",
     )
     ap.add_argument(
         "--max-consecutive-failures",
