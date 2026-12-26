@@ -26,6 +26,7 @@ raw/pihps/
 - **Backfill** (rentang > 31 hari) dipecah per bulan kalender. Supaya tidak bentrok di run
   yang sama, nama file diberi akhiran rentang:
   `provinsi=13_20170601-20170630.json.gz`. Run harian (≤ 31 hari) tidak memakai akhiran.
+- **Pengambilan ulang**: run harian meminta 7 hari terakhir; run sore hari Minggu 31 hari.
 - `ContentType: application/gzip` tanpa `ContentEncoding`, jadi klien S3 tidak
   mendekompresi otomatis; ukuran objek = `gz_bytes` di manifest.
 
@@ -35,12 +36,16 @@ raw/pihps/
 
 | Field | Isi |
 |---|---|
-| `run_id`, `ingest_date`, `status` | `status` = `success` / `failed` |
+| `run_id`, `ingest_date`, `status` | `status` = `success` / `failed`; `running` = manifest berkala (lihat bawah) |
 | `scraper_version`, `git_sha` | versi paket `pihps` dan commit (`GITHUB_SHA` atau `git rev-parse`) |
 | `params` | rentang tanggal, jenis pasar, level, `tipe_laporan` |
-| `summary` | `requests_total`, `http_attempts` (termasuk retry), `succeeded`, `failed`, `records_total`, `bytes_total`, `duration_s`, `silent_failures`, `grid_requests`, `grid_failed`, `grid_empty_by_level`, `empty_or_failed_ratio`, `regencies_by_price_type`, `by_endpoint` |
+| `summary` | `requests_total`, `http_attempts` (termasuk retry), `succeeded`, `failed`, `recovered` (pulih di putaran ulang), `records_total`, `bytes_total`, `duration_s`, `silent_failures`, `grid_requests`, `grid_failed`, `grid_empty_by_level`, `empty_or_failed_ratio`, `regencies_by_price_type`, `by_endpoint` |
 | `files[]` | `path`, `endpoint`, `jenis_pasar`, `level`, `level_id`, `url`, `params`, `http_status`, `fetched_at` (UTC), `bytes` & `sha256` (respons mentah sebelum gzip), `gz_bytes`, `records`, `ok`, `error` |
 | `silent_failures[]`, `empty_warnings[]`, `warnings[]`, `failed_files[]` | detail kegagalan & peringatan |
+
+Selama run, manifest sementara (`status: running`, hanya kepala + `files[]`) ditulis ke key yang
+sama tiap ±2 menit dan ditimpa manifest akhir. Bila `running` tertinggal, run itu mati di tengah
+(timeout/dibatalkan); file `ok: true` di dalamnya sudah tersimpan dan tetap dibaca staging.
 
 `records` = jumlah elemen non-kosong di `data` (respons kosong PIHPS berbentuk `[{}]`).
 Staging sebaiknya hanya membaca file dengan `ok: true` dari manifest run yang dipilih,
@@ -64,8 +69,12 @@ bukan glob buta atas prefix.
 Ambang rasio diatur dengan `--max-empty-ratio` (default 0,10 untuk run harian; backfill memakai
 0,5 karena tahun-tahun awal memang jarang datanya). Nilainya tercatat di `params` manifest.
 
-**Circuit breaker**: setelah `--max-consecutive-failures` (default 10) request/upload gagal
-berturut-turut, run berhenti (`summary.aborted: true`) agar tidak terus membebani server yang
+**Server terganggu**: tiap request dicoba 4 kali (3xx, 429, 5xx, koneksi putus, halaman HTML).
+Setelah `--max-consecutive-failures` (default 10) gagal berturut-turut, run menunggu 5, lalu 15,
+lalu 30 menit dan melanjutkan. Di akhir run, request yang masih gagal diulang satu putaran. Daftar
+provinsi/kab-kota diulang langsung; bila tetap gagal, run berstatus gagal.
+
+**Circuit breaker**: bila setelah ketiga jeda itu server masih menolak, run berhenti (`summary.aborted: true`) agar tidak terus membebani server yang
 menolak. Kode keluar: 0 sukses, 1 gagal, 2 argumen tidak valid, 3 dihentikan (circuit breaker
 atau error tak terduga).
 

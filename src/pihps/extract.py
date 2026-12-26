@@ -57,6 +57,16 @@ RATIO_CHECK = "rasio (gagal + kosong) / request harga"
 # Circuit breaker: hentikan run setelah sekian kegagalan beruntun (server menolak/mati,
 # atau R2 bermasalah) supaya tidak terus mengirim ratusan request x retry.
 MAX_CONSECUTIVE_FAILURES = 10
+# Sebelum benar-benar berhenti, run menunggu server pulih lalu melanjutkan (gangguan 9-11 Des
+# 2026: HTTP 503 dan koneksi diputus, run lama menyerah dalam 1-3 menit).
+OUTAGE_PAUSES_S = (300.0, 900.0, 1800.0)
+# Jeda sebelum putaran ulang request yang gagal, dan sebelum mengulang daftar wilayah.
+RETRY_WAIT_S = 60.0
+# Manifest sementara (status "running") ditulis berkala: run yang mati karena timeout tetap
+# menyumbang file yang sudah tersimpan.
+CHECKPOINT_EVERY_S = 120.0
+# Daftar ini menentukan wilayah yang diminta; kegagalannya tidak bisa ditambal di akhir run.
+REGION_ENDPOINTS = ("GetRefProvince", "GetRefRegency")
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_ABORTED = 0, 1, 2, 3
 
@@ -235,8 +245,15 @@ class Extractor:
     max_empty_ratio: float = MAX_EMPTY_OR_FAILED_RATIO
     max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES
     expected_regencies: dict[int, int] = field(default_factory=EXPECTED_REGENCIES.copy)
+    # Default tanpa menunggu (tes); nilai produksi diisi main().
+    outage_pauses_s: tuple[float, ...] = ()
+    retry_wait_s: float = 0.0
+    checkpoint_every_s: float | None = None
+    recovered: int = 0
+    started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     _written: set[str] = field(default_factory=set)
     _consecutive_failures: int = 0
+    _last_checkpoint: float = field(default_factory=time.monotonic)
 
     def _record_outcome(self, ok: bool) -> None:
         if ok:
@@ -244,10 +261,53 @@ class Extractor:
             return
         self._consecutive_failures += 1
         if self._consecutive_failures >= self.max_consecutive_failures:
+            if self.outage_pauses_s:
+                pause, *rest = self.outage_pauses_s
+                self.outage_pauses_s = tuple(rest)
+                self.warn(
+                    f"{self._consecutive_failures} kegagalan beruntun, menunggu server "
+                    f"{pause / 60:.0f} menit lalu melanjutkan"
+                )
+                self.checkpoint(force=True)
+                time.sleep(pause)
+                self._consecutive_failures = 0
+                return
             raise CircuitOpen(
                 f"{self._consecutive_failures} kegagalan beruntun, run dihentikan "
                 "(server menolak/tidak tersedia atau R2 bermasalah)"
             )
+
+    def checkpoint(self, *, force: bool = False) -> None:
+        """Tulis manifest sementara ke key yang sama; manifest akhir menimpanya."""
+        if self.checkpoint_every_s is None:
+            return
+        if not force and time.monotonic() - self._last_checkpoint < self.checkpoint_every_s:
+            return
+        self._last_checkpoint = time.monotonic()
+        try:
+            self.sink.put_json(
+                manifest_key(self.ingest_date, self.run_id),
+                {**self._header("running"), "files": self.files},
+            )
+            log.info("manifest sementara: %d file", len(self.files))
+        except Exception as exc:  # noqa: BLE001 - manifest akhir masih akan ditulis
+            log.warning("manifest sementara gagal ditulis: %s", exc)
+
+    def _header(self, status: str) -> dict[str, Any]:
+        return {
+            "run_id": self.run_id,
+            "ingest_date": self.ingest_date.isoformat(),
+            "scraper_version": __version__,
+            "git_sha": git_sha(),
+            "status": status,
+            "started_at": self.started_at.isoformat(),
+            "finished_at": None if status == "running" else datetime.now(UTC).isoformat(),
+            "params": {
+                **self.params.as_dict(),
+                "max_empty_ratio": self.max_empty_ratio,
+                "max_consecutive_failures": self.max_consecutive_failures,
+            },
+        }
 
     # ----------------------------------------------------------- satu request
     def fetch_and_store(
@@ -262,7 +322,10 @@ class Extractor:
         chunk: tuple[date, date] | None = None,
         context: dict[str, Any] | None = None,
     ) -> RawResponse | None:
-        """Ambil satu respons, simpan apa adanya, catat ke manifest. Tidak pernah raise."""
+        """Ambil satu respons, simpan apa adanya, catat ke manifest.
+
+        Kegagalan request dicatat, tidak dilempar; hanya CircuitOpen yang bisa keluar.
+        """
         key = object_key(
             endpoint=endpoint_name,
             ingest_date=self.ingest_date,
@@ -298,6 +361,17 @@ class Extractor:
             log.error("FAIL %s", entry["error"])
             return None
 
+        raw = self._attempt(entry)
+        if raw is None and api_endpoint in REGION_ENDPOINTS:
+            log.warning("mengulang %s dalam %.0f detik", api_endpoint, self.retry_wait_s)
+            time.sleep(self.retry_wait_s)
+            raw = self._attempt(entry)
+        return raw
+
+    def _attempt(self, entry: dict[str, Any]) -> RawResponse | None:
+        """Jalankan request di `entry` dan perbarui hasilnya di tempat."""
+        key, api_endpoint, api_params = entry["path"], entry["endpoint"], entry["params"]
+        level, level_id = entry["level"], entry["level_id"]
         try:
             raw = self.client.fetch(api_endpoint, api_params)
         except PihpsError as exc:
@@ -317,6 +391,7 @@ class Extractor:
             gz_bytes=len(gz),
             sha256=sha,
             records=count_records(raw.payload),
+            error=None,
         )
         try:
             self.sink.put_bytes(
@@ -335,7 +410,47 @@ class Extractor:
         self._record_outcome(True)
         entry["ok"] = True
         log.info("OK   %s (%d record, %d B)", key, entry["records"], len(raw.body))
+        self.checkpoint()
         return raw
+
+    def retry_failed(self) -> None:
+        """Satu putaran ulang di akhir run untuk request yang gagal.
+
+        Daftar wilayah yang gagal diambil tidak diulang di sini: wilayahnya sudah terlewat, jadi
+        run harus tetap gagal.
+        """
+        todo = [
+            f
+            for f in self.files
+            if not f["ok"]
+            and f["path"]
+            and not (f["endpoint"] in REGION_ENDPOINTS and f["records"] is None)
+        ]
+        if not todo:
+            return
+        log.info("putaran ulang: %d request gagal, dalam %.0f detik", len(todo), self.retry_wait_s)
+        self.checkpoint(force=True)
+        time.sleep(self.retry_wait_s)
+        self._consecutive_failures = 0
+        self.outage_pauses_s = ()
+        try:
+            for entry in todo:
+                raw = self._attempt(entry)
+                self.recovered += entry["ok"]
+                if (
+                    raw is not None
+                    and entry["endpoint"] == "GetGridDataDaerah"
+                    and entry["level"] == "nasional"
+                    and entry["params"]["price_type_id"] == SENTINEL_PRICE_TYPE
+                ):
+                    p = entry["params"]
+                    self._sentinel(
+                        raw,
+                        (date.fromisoformat(p["start_date"]), date.fromisoformat(p["end_date"])),
+                    )
+        except CircuitOpen as exc:
+            self.warn(f"putaran ulang dihentikan: {exc}")
+        log.info("putaran ulang: %d dari %d pulih", self.recovered, len(todo))
 
     # -------------------------------------------------------------- referensi
     def fetch_refs(self) -> dict[int, dict[int, list[dict[str, Any]]]]:
@@ -548,10 +663,10 @@ class Extractor:
     # -------------------------------------------------------------------- run
     def run(self) -> dict[str, Any]:
         t0 = time.monotonic()
-        started_at = datetime.now(UTC)
         try:
             regencies = self.fetch_refs()
             self.fetch_grids(regencies)
+            self.retry_failed()
         except CircuitOpen as exc:
             log.error("CIRCUIT BREAKER: %s", exc)
             self.warn(f"run berhenti: {exc}")
@@ -567,23 +682,13 @@ class Extractor:
         failed = [f for f in self.files if not f["ok"]]
         status = "failed" if (failed or self.silent_failures or aborted) else "success"
         return {
-            "run_id": self.run_id,
-            "ingest_date": self.ingest_date.isoformat(),
-            "scraper_version": __version__,
-            "git_sha": git_sha(),
-            "status": status,
-            "started_at": started_at.isoformat(),
-            "finished_at": datetime.now(UTC).isoformat(),
-            "params": {
-                **self.params.as_dict(),
-                "max_empty_ratio": self.max_empty_ratio,
-                "max_consecutive_failures": self.max_consecutive_failures,
-            },
+            **self._header(status),
             "summary": {
                 "requests_total": len(self.files),
                 "http_attempts": self.client.n_requests,
                 "succeeded": len(self.files) - len(failed),
                 "failed": len(failed),
+                "recovered": self.recovered,
                 "records_total": sum(f["records"] or 0 for f in self.files),
                 "bytes_total": sum(f["bytes"] or 0 for f in self.files),
                 "duration_s": round(time.monotonic() - t0, 1),
@@ -631,6 +736,8 @@ def format_report(manifest: dict[str, Any], manifest_location: str) -> str:
         f"Harga: {s['grid_requests']} request, kosong {s['grid_empty_by_level']}, "
         f"rasio gagal+kosong {s['empty_or_failed_ratio']:.1%}",
     ]
+    if s.get("recovered"):
+        lines.append(f"Pulih di putaran ulang: {s['recovered']} request")
     if s["regencies_by_price_type"]:
         lines.append(f"Kab/kota: {s['regencies_by_price_type']}")
     for sf in manifest["silent_failures"]:
@@ -772,6 +879,9 @@ def main(argv: list[str] | None = None) -> int:
             now.date(),
             max_empty_ratio=args.max_empty_ratio,
             max_consecutive_failures=args.max_consecutive_failures,
+            outage_pauses_s=OUTAGE_PAUSES_S,
+            retry_wait_s=RETRY_WAIT_S,
+            checkpoint_every_s=CHECKPOINT_EVERY_S,
         ).run()
 
     mkey = manifest_key(now.date(), run_id)

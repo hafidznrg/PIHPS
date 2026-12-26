@@ -6,22 +6,28 @@ name: extract
 # Dua jadwal karena cron GitHub bisa terlambat berjam-jam (terukur ±9,5 jam pada 2 Nov 2026):
 # - pagi: run ringan nasional + provinsi (±180 request, ±5 menit) agar angka utama web tetap
 #   segar hari itu walau terlambat; ringkasan Telegram hanya bila gagal.
-# - sore: run penuh termasuk kab/kota; ringkasan Telegram selalu dikirim (sukses maupun
+# - sore: run penuh termasuk kab/kota. Khusus Minggu rentangnya 31 hari, bukan 7: menambal
+#   tanggal yang baru dilengkapi BI setelah > 7 hari. Jumlah request sama (satu per wilayah).
+#   Ringkasan Telegram selalu dikirim (sukses maupun
 #   gagal) sehingga ketiadaan pesan = cron tidak jalan.
 # Menit bukan :00 untuk menghindari puncak antrean jadwal GitHub. Ubah string cron di sini
 # berarti ubah juga pembandingnya di langkah Extract.
 on:
   schedule:
     - cron: "23 3 * * *" # 10.23 WIB, ringan
-    - cron: "23 8 * * *" # 15.23 WIB, penuh
+    - cron: "23 8 * * 1-6" # Senin-Sabtu 15.23 WIB, penuh
+    - cron: "23 8 * * 0" # Minggu 15.23 WIB, penuh + 31 hari
   workflow_dispatch:
     inputs:
       start:
-        description: "start_date YYYY-MM-DD (kosong = 7 hari terakhir)"
+        description: "start_date YYYY-MM-DD (kosong = N hari terakhir, lihat days)"
         required: false
       end:
         description: "end_date YYYY-MM-DD (kosong = hari ini WIB)"
         required: false
+      days:
+        description: "panjang rentang bila start kosong (maks 31 = satu request per wilayah)"
+        default: "7"
       price_types:
         description: "price_type_id dipisah koma"
         default: "1,2,3,4"
@@ -60,6 +66,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           IN_START: ${{ inputs.start }}
           IN_END: ${{ inputs.end }}
+          IN_DAYS: ${{ inputs.days || '7' }}
           IN_PRICE_TYPES: ${{ inputs.price_types || '1,2,3,4' }}
           IN_LEVELS: ${{ inputs.levels || 'nasional,provinsi,kabkota' }}
           SCHEDULE: ${{ github.event.schedule }}
@@ -68,9 +75,11 @@ jobs:
           if [ "$SCHEDULE" = "23 3 * * *" ]; then
             IN_LEVELS=nasional,provinsi
             notify=failure
+          elif [ "$SCHEDULE" = "23 8 * * 0" ]; then
+            IN_DAYS=31
           fi
-          echo "levels=$IN_LEVELS notify=$notify schedule=${SCHEDULE:-manual}"
-          args=(--notify "$notify" --price-types "$IN_PRICE_TYPES" --levels "$IN_LEVELS")
+          echo "days=$IN_DAYS levels=$IN_LEVELS notify=$notify schedule=${SCHEDULE:-manual}"
+          args=(--notify "$notify" --days "$IN_DAYS" --price-types "$IN_PRICE_TYPES" --levels "$IN_LEVELS")
           [ -n "$IN_START" ] && args+=(--start "$IN_START")
           [ -n "$IN_END" ] && args+=(--end "$IN_END")
           uv run python -m pihps.extract "${args[@]}"
@@ -94,4 +103,4 @@ jobs:
         run: |
           curl -sS -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${CHAT}" \
-            --data-urlencode "text=❌ Workflow ${GITHUB_WORKFLOW} gagal, timeout, atau dibatalkan sebelum manifest ditulis: ${URL}" > /dev/null
+            --data-urlencode "text=❌ Workflow ${GITHUB_WORKFLOW} gagal, timeout, atau dibatalkan sebelum manifest akhir ditulis (file yang sudah tercatat tetap dipakai): ${URL}" > /dev/null

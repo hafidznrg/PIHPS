@@ -16,6 +16,25 @@ async function tanpaLuberHorizontal(page: Page) {
   expect(sw, "halaman tidak boleh bisa digeser ke samping").toBeLessThanOrEqual(cw);
 }
 
+// Satu-satunya e2e yang menahan deploy (web.yml): halaman utama terbuka, berisi harga, tanpa
+// galat JS. Jangan bergantung pada isi data tertentu di sini.
+test("halaman utama terbuka dan berisi harga @smoke", async ({ page }) => {
+  const errs = pantauGalat(page);
+  const meta = (await (await page.request.get("./data/serving/meta.json")).json()) as {
+    komoditas: { id: string }[];
+    wilayah: { kode: string; is_aktif: boolean }[];
+  };
+  const wilayah = meta.wilayah.find((w) => w.is_aktif && w.kode !== "nasional")!.kode;
+  for (const path of ["./", "./peta/", `./komoditas/${meta.komoditas[0]!.id}/`, `./wilayah/${wilayah}/`]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 }), path).toBeVisible();
+    await expect(page.locator("main"), path).toContainText(/Rp\s?\d/);
+  }
+  await page.goto("./jelajahi/");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  expect(errs).toEqual([]);
+});
+
 test("beranda: judul insight, sorotan, papan, dan grafik", async ({ page }) => {
   const errs = pantauGalat(page);
   await page.goto("./");

@@ -2,7 +2,9 @@ name: web
 
 # F4: bangun situs statis dari serving layer di R2 lalu terbitkan ke GitHub Pages.
 # Berjalan setelah workflow transform sukses (data baru), atau manual. Kontrak data dan e2e
-# diuji pada data NYATA sebelum deploy; deploy hanya dari main.
+# diuji pada data NYATA. Yang menahan deploy hanya kontrak data, build, dan smoke test (@smoke);
+# tes tampilan lain hanya menghasilkan alert, supaya satu data aneh tidak menahan semua
+# pembaruan. Perubahan kode situs tetap harus lolos SEMUA e2e di CI. Deploy hanya dari main.
 on:
   workflow_run:
     workflows: [transform]
@@ -17,6 +19,7 @@ on:
       - ".github/workflows/web.yml"
 
 permissions:
+  actions: read # hasil run sebelumnya, untuk alert tes tampilan
   contents: read
   pages: write
   id-token: write
@@ -30,6 +33,8 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      tampilan: ${{ steps.tampilan.outcome }}
     env:
       SITE_BASE: /${{ github.event.repository.name }}
       SITE_URL: https://${{ github.repository_owner }}.github.io
@@ -63,11 +68,17 @@ jobs:
       - name: Build
         run: npm run build
         working-directory: web
-      - name: E2E pada data nyata
+      - name: Smoke test pada data nyata
         working-directory: web
         run: |
           npx playwright install --with-deps chromium
-          npx playwright test
+          npx playwright test --grep @smoke
+      - name: Tes tampilan pada data nyata
+        id: tampilan
+        continue-on-error: true
+        timeout-minutes: 8
+        working-directory: web
+        run: npx playwright test --grep-invert @smoke
       - name: Ringkasan
         working-directory: web
         run: |
@@ -93,7 +104,36 @@ jobs:
         run: |
           curl -sS -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${CHAT}" \
-            --data-urlencode "text=❌ Build situs gagal, timeout, atau dibatalkan (kontrak data/e2e): ${URL}" > /dev/null
+            --data-urlencode "text=❌ Build situs gagal, timeout, atau dibatalkan (kontrak data/smoke test): ${URL}" > /dev/null
+
+  # Situs tetap terbit; run ini merah supaya terlihat. Telegram hanya saat baru mulai gagal.
+  tampilan:
+    needs: build
+    if: needs.build.outputs.tampilan == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Alert bila baru
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          prev=$(gh run list --workflow web --branch "$GITHUB_REF_NAME" --status completed --limit 1 \
+            --json databaseId -q '.[0].databaseId // empty' || true)
+          before=""
+          if [ -n "$prev" ]; then
+            before=$(gh run view "$prev" --json jobs -q '.jobs[] | select(.name == "tampilan") | .conclusion' || true)
+          fi
+          echo "run sebelumnya: ${prev:-tidak ada}, tampilan: ${before:-tidak ada}"
+          if [ "$before" != "failure" ]; then
+            curl -sS -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${CHAT}" \
+              --data-urlencode "text=⚠️ Tes tampilan situs gagal pada data nyata; situs TETAP terbit: ${URL}" > /dev/null
+          fi
+          exit 1
 
   deploy:
     needs: build
