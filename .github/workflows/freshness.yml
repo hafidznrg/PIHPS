@@ -2,7 +2,9 @@ name: freshness
 
 # F3: peringatan data basi. Membaca marts/_build.json di R2 (ditulis workflow transform) dan
 # gagal + kirim Telegram bila harga nasional pasar tradisional terbaru > 3 hari kerja lalu
-# atau build terakhir > 30 jam lalu. Terpisah dari transform agar tetap jalan walau
+# atau build terakhir > 30 jam lalu, bila cakupan provinsi suatu jenis pasar menyusut > 2 hari
+# kerja, atau bila situs yang tayang bukan build terbaru.
+# Terpisah dari transform agar tetap jalan walau
 # extract/transform berhenti terpicu. Lihat docs/PLAN.md (Monitoring & alerting).
 on:
   schedule:
@@ -23,6 +25,7 @@ jobs:
           enable-cache: true
       - run: uv sync --frozen --no-default-groups
       - name: Freshness check
+        id: check
         env:
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -30,4 +33,21 @@ jobs:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: uv run python -m pihps.freshness --notify failure
+          # Opsional: URL ping healthchecks.io, pemantau di luar GitHub (lihat docs/PLAN.md).
+          HEALTHCHECK_URL: ${{ secrets.HEALTHCHECK_URL }}
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          # State hanya dari main, supaya uji di branch tidak membungkam alarm yang asli.
+          STATE: ${{ github.ref == 'refs/heads/main' && '--state' || '' }}
+        run: uv run python -m pihps.freshness --notify failure --site-url "$SITE_URL" $STATE
+
+      # Freshness mengirim pesannya sendiri; ini untuk kegagalan sebelum ia sempat jalan.
+      - name: Alert on crash
+        if: cancelled() || (failure() && steps.check.outcome == 'skipped')
+        env:
+          TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          curl -sS -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${CHAT}" \
+            --data-urlencode "text=❌ Workflow ${GITHUB_WORKFLOW} gagal, timeout, atau dibatalkan: ${URL}" > /dev/null

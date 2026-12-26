@@ -85,7 +85,7 @@ jobs:
         with:
           path: web/dist
       - name: Alert on failure
-        if: failure()
+        if: failure() || cancelled()
         env:
           TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -93,7 +93,7 @@ jobs:
         run: |
           curl -sS -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${CHAT}" \
-            --data-urlencode "text=❌ Build situs gagal (kontrak data/e2e): ${URL}" > /dev/null
+            --data-urlencode "text=❌ Build situs gagal, timeout, atau dibatalkan (kontrak data/e2e): ${URL}" > /dev/null
 
   deploy:
     needs: build
@@ -107,7 +107,7 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@v4
       - name: Alert on failure
-        if: failure()
+        if: failure() || cancelled()
         env:
           TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -115,4 +115,4 @@ jobs:
         run: |
           curl -sS -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${CHAT}" \
-            --data-urlencode "text=❌ Deploy situs gagal: ${URL}" > /dev/null
+            --data-urlencode "text=❌ Deploy situs gagal, timeout, atau dibatalkan: ${URL}" > /dev/null

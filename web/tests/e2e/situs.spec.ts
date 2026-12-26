@@ -35,6 +35,20 @@ test("beranda: judul insight, sorotan, papan, dan grafik", async ({ page }) => {
   expect(errs).toEqual([]);
 });
 
+test("spanduk data lama muncul hanya bila situs > 48 jam tidak diperbarui", async ({ page }) => {
+  const spanduk = page.locator("#spanduk-basi");
+  await page.goto("./");
+  const dibuat = Date.parse((await spanduk.getAttribute("data-dibuat")) ?? "");
+  await page.clock.setFixedTime(dibuat + 47 * 3600_000);
+  await page.reload();
+  await expect(spanduk).toBeHidden();
+  await page.clock.setFixedTime(dibuat + 49 * 3600_000);
+  await page.reload();
+  await expect(spanduk).toBeVisible();
+  await expect(spanduk).toContainText("belum diperbarui sejak");
+  await tanpaLuberHorizontal(page);
+});
+
 test("ganti jenis pasar langsung menampilkan panel yang sudah dirender", async ({ page }) => {
   const errs = pantauGalat(page);
   await page.goto("./");

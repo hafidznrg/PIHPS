@@ -215,6 +215,16 @@ p {
 }
 
 /* ---------------------------------------------------------------- header */
+.basi {
+  background: var(--naik-latar);
+  color: var(--teks);
+  border-bottom: 1px solid var(--garis);
+  font-size: 0.92rem;
+}
+.basi .wadah {
+  display: block;
+  padding-block: 10px;
+}
 .kepala {
   background: var(--latar);
   border-bottom: 1px solid var(--garis-kuat);

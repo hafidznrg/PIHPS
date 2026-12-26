@@ -61,6 +61,19 @@ const nav: { id: string; label: string; href: string; pre?: string; post?: strin
         </nav>
       </div>
     </header>
+    {/* Halaman statis tidak tahu dirinya basi: dibandingkan dengan jam pembaca. Pipeline jalan
+        setiap hari, jadi > 48 jam berarti pembaruan tertahan. */}
+    <p class="basi" id="spanduk-basi" role="status" data-dibuat={meta.dibuat_pada} hidden>
+      <span class="wadah">
+        Situs ini belum diperbarui sejak {tanggalPanjang(meta.dibuat_pada.slice(0, 10))}. Harga terbaru mungkin sudah berbeda.
+      </span>
+    </p>
+    <script is:inline>
+      {
+        const el = document.getElementById("spanduk-basi");
+        el.hidden = !(Date.now() - Date.parse(el.dataset.dibuat) > 48 * 3600 * 1000);
+      }
+    </script>
     <main id="isi" class="wadah">
       <slot />
     </main>

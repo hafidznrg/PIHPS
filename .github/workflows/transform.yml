@@ -91,7 +91,7 @@ jobs:
 
       # Jaring pengaman untuk kegagalan sebelum laporan ditulis (install, secret, crash).
       - name: Alert on crash
-        if: failure() && hashFiles('transform_report.json') == ''
+        if: (failure() || cancelled()) && hashFiles('transform_report.json') == ''
         env:
           TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -99,4 +99,4 @@ jobs:
         run: |
           curl -sS -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${CHAT}" \
-            --data-urlencode "text=❌ Workflow ${GITHUB_WORKFLOW} gagal sebelum laporan ditulis: ${URL}" > /dev/null
+            --data-urlencode "text=❌ Workflow ${GITHUB_WORKFLOW} gagal, timeout, atau dibatalkan sebelum laporan ditulis: ${URL}" > /dev/null
