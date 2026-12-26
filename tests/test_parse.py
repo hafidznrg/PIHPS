@@ -9,17 +9,40 @@ from pihps.parse import grid_to_rows, parse_price
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+# desimal: dulu terbaca 100x lipat ('16,450.50' -> 1.645.050)
+DECIMALS = [
+    ("16,450.50", 16451),
+    ("16,450.4", 16450),
+    ("16450.5", 16451),
+    ("16.450,50", 16451),
+    ("1,250,000", 1250000),
+    ("16.450", 16450),
+    ("0", None),
+    (" 16,450 ", 16450),
+    (16450.5, 16451),
+]
+
+
 @pytest.mark.parametrize(
     ("raw", "expected"),
-    [("16,450", 16450), ("149,600", 149600), ("-", None), ("", None), (None, None), (12500, 12500)],
+    [
+        ("16,450", 16450),
+        ("149,600", 149600),
+        ("-", None),
+        ("", None),
+        (None, None),
+        (12500, 12500),
+        *DECIMALS,
+    ],
 )
 def test_parse_price(raw, expected):
     assert parse_price(raw) == expected
 
 
 def test_parse_price_rejects_garbage():
-    with pytest.raises(ValueError):
-        parse_price("n/a")
+    for bad in ("n/a", "16,45,0", "1,6450", "16.450,5 kg", "-16,450"):
+        with pytest.raises(ValueError):
+            parse_price(bad)
 
 
 def test_grid_to_rows_nasional():
