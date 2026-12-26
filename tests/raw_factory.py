@@ -31,7 +31,12 @@ REGENCIES = {
 }
 
 
-def grid_payload(start: date, end: date, overrides: dict[tuple[str, str], str]) -> bytes:
+def grid_payload(
+    start: date,
+    end: date,
+    overrides: dict[tuple[str, str], str],
+    rename: dict[str, str] | None = None,
+) -> bytes:
     """Fixture grid nasional, dipotong ke [start, end]; `overrides` {(nama, dd/mm/yyyy): v}."""
     rows = []
     for rec in GRID["data"]:
@@ -42,18 +47,28 @@ def grid_payload(start: date, end: date, overrides: dict[tuple[str, str], str]) 
             d, m, y = (int(x) for x in k.split("/"))
             if start <= date(y, m, d) <= end:
                 out[k] = overrides.get((rec["name"], k), v)
+        out["name"] = (rename or {}).get(rec["name"], rec["name"])
         rows.append(out)
     return json.dumps({"data": rows}).encode()
 
 
-def make_handler(overrides: dict[tuple[str, str], str], empty: set[str]):
+def make_handler(
+    overrides: dict[tuple[str, str], str],
+    empty: set[str],
+    rename: dict[str, str] | None = None,
+):
+    """`rename` {nama lama: nama baru} berlaku di referensi dan di respons harga (id tetap)."""
+    commodities = json.loads(COMMODITIES)
+    for rec in commodities["data"]:
+        rec["name"] = (rename or {}).get(rec["name"], rec["name"])
+
     def handler(request: httpx.Request) -> httpx.Response:
         ep = request.url.path.rsplit("/", 1)[-1]
         q = request.url.params
         if ep == "GetRefPriceType":
             return httpx.Response(200, content=PRICE_TYPES)
         if ep == "GetRefCommodityAndCategory":
-            return httpx.Response(200, content=COMMODITIES)
+            return httpx.Response(200, json=commodities)
         if ep == "GetRefProvince":
             return httpx.Response(200, content=PROVINCES)
         if ep == "GetRefRegency":
@@ -64,7 +79,7 @@ def make_handler(overrides: dict[tuple[str, str], str], empty: set[str]):
                 return httpx.Response(200, content=b'{"data":[{}]}')
             start = date.fromisoformat(q["start_date"])
             end = date.fromisoformat(q["end_date"])
-            return httpx.Response(200, content=grid_payload(start, end, overrides))
+            return httpx.Response(200, content=grid_payload(start, end, overrides, rename))
         return httpx.Response(404)
 
     return handler
@@ -81,11 +96,12 @@ def write_run(
     levels: list[str],
     overrides: dict[tuple[str, str], str] | None = None,
     empty: set[str] | None = None,
+    rename: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     client = PihpsClient(
         min_interval=0,
         max_retries=1,
-        transport=httpx.MockTransport(make_handler(overrides or {}, empty or set())),
+        transport=httpx.MockTransport(make_handler(overrides or {}, empty or set(), rename)),
     )
     sink = LocalSink(root)
     params = RunParams(start, end, price_types, levels)

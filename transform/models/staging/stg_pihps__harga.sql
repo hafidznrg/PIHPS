@@ -28,12 +28,24 @@ kabkota_bps as (
     select pihps_kabkota_id, kode_bps from {{ ref('wilayah_kabkota_bps') }}
 ),
 
+-- Dipetakan ke id SEBELUM dedup: bila BI mengganti nama komoditas, nama lama dan baru untuk
+-- tanggal yang sama adalah satu sel. Nama yang belum terpetakan tetap dipisah per nama.
+terpetakan as (
+    select r.*, komoditas.komoditas_id
+    from {{ ref('stg_pihps__harga_raw') }} as r
+    left join komoditas
+        on r.nama_komoditas_norm = komoditas.nama_norm
+        and r.level_komoditas = komoditas.level_komoditas
+),
+
 latest as (
     select *
-    from {{ ref('stg_pihps__harga_raw') }}
+    from terpetakan
     qualify row_number() over (
-        partition by tanggal, jenis_pasar_id, kode_wilayah, nama_komoditas_norm, level_komoditas
-        order by _ingested_at desc, _source_path desc
+        partition by
+            tanggal, jenis_pasar_id, kode_wilayah,
+            coalesce(komoditas_id, nama_komoditas_norm), level_komoditas
+        order by _ingested_at desc, _source_path desc, nama_komoditas_norm
     ) = 1
 )
 
@@ -47,7 +59,7 @@ select
     latest.kabkota_id,
     provinsi_bps.kode_bps as kode_bps_provinsi,
     kabkota_bps.kode_bps as kode_bps_kabkota,
-    komoditas.komoditas_id,
+    latest.komoditas_id,
     latest.nama_komoditas,
     latest.level_komoditas,
     latest.harga,
@@ -59,11 +71,8 @@ select
     year(latest.tanggal) as tahun,
     month(latest.tanggal) as bulan
 from latest
-left join komoditas
-    on latest.nama_komoditas_norm = komoditas.nama_norm
-    and latest.level_komoditas = komoditas.level_komoditas
 left join provinsi_bps
     on latest.provinsi_id = provinsi_bps.pihps_provinsi_id
 left join kabkota_bps
     on latest.kabkota_id = kabkota_bps.pihps_kabkota_id
-order by latest.kode_wilayah, komoditas.komoditas_id, latest.jenis_pasar_id, latest.tanggal
+order by latest.kode_wilayah, latest.komoditas_id, latest.jenis_pasar_id, latest.tanggal
