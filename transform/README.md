@@ -84,6 +84,15 @@ transform gagal dan tidak publish. Situs memvalidasi data yang sama dengan skema
 `fct_harga_harian.is_outlier` menandai dugaan salah input (harga < Rp500, > Rp1 juta/kg, atau
 > 3× / < ⅓ median ±5 hari publikasi di seri yang sama; batas atas absolut menangkap salah input
 berkepanjangan seperti Rp12 juta/kg selama sebulan yang ikut mencemari median); data tetap ada di marts, serving memakai sel bersih.
+`alasan_outlier` menyebut sebabnya:
+
+- `batas_absolut` – di luar Rp500–Rp1 juta/kg.
+- `menyimpang` – aturan median di atas. Di 5 hari publikasi terakhir seri, lonjakan asli belum bisa
+  dibedakan dari salah ketik, jadi harga harus juga > 2× / < ½ harga nasional hari itu.
+- `terbawa` – rata-rata kategori/provinsi/nasional yang memuat sel di atas dan bergeser ≥ 5% ke arah
+  yang sama.
+
+Aturannya di `models/intermediate/int_outlier.sql` (tabel antara, tidak dipublish).
 
 Angka nasional PIHPS adalah rata-rata provinsi yang sudah melapor. Tanggal dengan provinsi < 80%
 dari biasanya (median 20 hari publikasi sebelum atau sesudahnya, yang lebih kecil) tidak dipakai

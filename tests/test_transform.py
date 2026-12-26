@@ -257,6 +257,113 @@ def test_price_outlier_is_warning_only(tmp_path):
     assert any("assert_lonjakan_harga_harian" in w for w in warned)
 
 
+def test_sql_and_python_parse_prices_alike(tmp_path):
+    from test_parse import DECIMALS
+
+    days = [date(2026, 10, d) for d in range(26, 31)]
+    cases = [(raw, want) for raw, want in DECIMALS if isinstance(raw, str)]
+    names = ["Beras Kualitas Bawah I", "Beras Kualitas Bawah II"]
+    cells = [(n, d) for n in names for d in days][: len(cases)]
+    overrides = {(n, f"{d:%d/%m/%Y}"): raw for (n, d), (raw, _) in zip(cells, cases, strict=True)}
+    res = _build_with(tmp_path, overrides)
+    assert not [e for e in res.errors if "terparse" in e["unique_id"]]
+    con = duckdb.connect(str(tmp_path / "pihps.duckdb"))
+    got = {
+        (n, d): h
+        for n, d, h in con.execute(
+            "select nama_komoditas, tanggal, harga from stg_pihps__harga_raw"
+        ).fetchall()
+    }
+    assert [got[c] for c in cells] == [want for _, want in cases]
+
+
+NASIONAL = 60_000
+
+
+def _outlier_case(tmp_path: Path, series: dict[tuple[str, str], list[int]], tail: int):
+    """Jalankan int_outlier atas seri sintetis. `series` {(wilayah, komoditas): harga 6 hari
+    pertama}; sisanya (`tail` hari) kembali ke harga hari pertama."""
+    import re
+
+    import yaml
+
+    root = Path(__file__).resolve().parents[1] / "transform"
+    dbt_vars = yaml.safe_load((root / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]
+
+    def render(name: str) -> str:
+        sql = (root / f"models/intermediate/{name}.sql").read_text(encoding="utf-8")
+        sql = re.sub(r"\{\{ config.*?\}\}", "", sql)
+        sql = re.sub(r"\{\{ ref\('(\w+)'\) \}\}", r"\1", sql)
+        return re.sub(r"\{\{ var\('(\w+)'\) \}\}", lambda m: str(dbt_vars[m[1]]), sql)
+
+    con = duckdb.connect()
+    con.execute(
+        "create table dim_komoditas as select * from (values ('com_13', 'cat_7'), "
+        "('com_14', 'cat_7'), ('cat_7', 'cat_7')) t(komoditas_id, kategori_id)"
+    )
+    con.execute(
+        "create table stg_pihps__harga (tanggal date, jenis_pasar_id int, kode_wilayah varchar, "
+        "provinsi_id int, komoditas_id varchar, level_komoditas int, harga bigint, "
+        "_ingested_at timestamptz, _run_id varchar, tahun int)"
+    )
+    for (wil, kom), first in series.items():
+        for i, h in enumerate([*first, *[first[0]] * tail]):
+            con.execute(
+                "insert into stg_pihps__harga values (date '2026-10-01' + ?::int, 4, ?, ?, ?, 2, "
+                "?, now(), 'r', 2026)",
+                [i, wil, None if wil == "nasional" else 29, kom, h],
+            )
+    for name in ("int_harga_median", "int_outlier"):
+        con.execute(f"create table {name} as {render(name)}")
+    return {
+        (w, k, d.day - 1): a
+        for w, k, d, a in con.execute(
+            "select kode_wilayah, komoditas_id, tanggal, alasan from int_outlier"
+        ).fetchall()
+    }
+
+
+def test_new_spike_near_national_price_is_kept(tmp_path):
+    """Kasus nyata prov-29 (26 Agu 2026): cabai produsen 9.650 -> 53.350, dekat harga nasional."""
+    naik = [9_650] * 5 + [53_350]
+    nas = {("nasional", "com_13"): [NASIONAL] * 6}
+    assert _outlier_case(tmp_path, {("prov-29", "com_13"): naik, **nas}, tail=0) == {}
+    # jauh dari harga nasional juga: salah ketik, langsung ditahan
+    salah = [55_000] * 5 + [550_000]
+    assert _outlier_case(tmp_path, {("prov-29", "com_13"): salah, **nas}, tail=0) == {
+        ("prov-29", "com_13", 5): "menyimpang"
+    }
+    # setelah 5 hari kembali normal: terbukti sesaat, ditandai walau dekat harga nasional
+    assert _outlier_case(tmp_path, {("prov-29", "com_13"): naik, **nas}, tail=5) == {
+        ("prov-29", "com_13", 5): "menyimpang"
+    }
+
+
+def test_national_spike_is_held(tmp_path):
+    got = _outlier_case(tmp_path, {("nasional", "com_13"): [60_000] * 5 + [600_000]}, tail=0)
+    assert got == {("nasional", "com_13", 5): "menyimpang"}
+
+
+def test_typo_marks_averages_that_contain_it(tmp_path):
+    got = _outlier_case(
+        tmp_path,
+        {
+            ("kab-75", "com_13"): [50_000] * 5 + [500_000],
+            ("prov-29", "com_13"): [50_000] * 5 + [125_000],  # < 3x: dulu lolos
+            ("kab-75", "cat_7"): [50_000] * 5 + [100_000],
+            ("nasional", "com_13"): [50_000] * 5 + [52_000],  # +4%: bergeser tipis, tetap dipakai
+            ("nasional", "cat_7"): [50_000] * 5 + [44_000],  # arah berlawanan: bukan karena itu
+            ("kab-75", "com_14"): [50_000] * 5 + [100_000],  # varian lain, tidak memuat salah input
+        },
+        tail=5,
+    )
+    assert got == {
+        ("kab-75", "com_13", 5): "menyimpang",
+        ("prov-29", "com_13", 5): "terbawa",
+        ("kab-75", "cat_7", 5): "terbawa",
+    }
+
+
 def test_renamed_commodity_keeps_one_row_per_id(tmp_path):
     """BI mengganti nama komoditas (id tetap): nama lama & baru di tanggal yang sama = satu sel."""
     common = dict(price_types=[1], levels=["nasional"])
