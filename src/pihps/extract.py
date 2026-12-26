@@ -66,6 +66,11 @@ class CircuitOpen(RuntimeError):
 
 
 EXPECTED_PROVINCES = 34
+# Jumlah kab/kota per jenis pasar di GetRefRegency (tetap sejak 1 Nov 2026). Daftar yang
+# terpotong berarti wilayah tidak pernah diminta, jadi tidak terlihat dari rasio gagal/kosong.
+# Perbarui angka ini bila BI memang mengurangi cakupannya.
+EXPECTED_REGENCIES = {1: 110, 2: 78, 3: 75, 4: 143}
+MIN_REGENCY_RATIO = 0.95
 
 
 # --------------------------------------------------------------------------- sink
@@ -229,6 +234,7 @@ class Extractor:
     provinces: list[dict[str, Any]] = field(default_factory=list)
     max_empty_ratio: float = MAX_EMPTY_OR_FAILED_RATIO
     max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES
+    expected_regencies: dict[int, int] = field(default_factory=EXPECTED_REGENCIES.copy)
     _written: set[str] = field(default_factory=set)
     _consecutive_failures: int = 0
 
@@ -357,7 +363,12 @@ class Extractor:
             )
             if raw is not None:
                 provinces = [p for p in raw.payload["data"] if p and "id" in p]
-                if len(provinces) != EXPECTED_PROVINCES:
+                if len(provinces) < EXPECTED_PROVINCES:
+                    self._short_reference(
+                        "GetRefProvince",
+                        f"{len(provinces)} provinsi, seharusnya {EXPECTED_PROVINCES}",
+                    )
+                elif len(provinces) > EXPECTED_PROVINCES:
                     self.warn(
                         f"GetRefProvince mengembalikan {len(provinces)} provinsi "
                         f"(diharapkan {EXPECTED_PROVINCES})"
@@ -382,7 +393,27 @@ class Extractor:
                         regencies[pt][prov["id"]] = [
                             r for r in raw.payload["data"] if r and "id" in r
                         ]
+                n = sum(len(regs) for regs in regencies[pt].values())
+                expected = self.expected_regencies.get(pt, 0)
+                if n < MIN_REGENCY_RATIO * expected:
+                    self._short_reference(
+                        f"GetRefRegency {PRICE_TYPES[pt]}",
+                        f"{n} kab/kota, biasanya {expected}",
+                        jenis_pasar=PRICE_TYPES[pt],
+                    )
         return regencies
+
+    def _short_reference(self, check: str, reason: str, jenis_pasar: str | None = None) -> None:
+        """Daftar wilayah menyusut: run ditandai gagal, wilayah yang tersisa tetap diambil."""
+        item = {
+            "check": f"daftar wilayah {check}",
+            "jenis_pasar": jenis_pasar,
+            "start_date": self.params.start.isoformat(),
+            "end_date": self.params.end.isoformat(),
+            "reason": reason,
+        }
+        self.silent_failures.append(item)
+        log.error("SILENT FAILURE %s", item)
 
     # ------------------------------------------------------------------ harga
     def fetch_grids(self, regencies: dict[int, dict[int, list[dict[str, Any]]]]) -> None:

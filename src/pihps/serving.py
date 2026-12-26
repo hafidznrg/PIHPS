@@ -12,6 +12,8 @@ Kontrak (versi SCHEMA_VERSION, skema JSON di `src/pihps/serving_schemas/`):
     serving/peta/<jenis_pasar>.json    harga terkini per provinsi (kode BPS untuk peta)
     serving/tren/<komoditas_id>.json   rata-rata mingguan nasional per jenis pasar + provinsi
     serving/_manifest.json             daftar file, ukuran, sha256, versi skema
+    serving/_publish.json              sha256 semua file marts/ & serving/ satu publish (ditulis
+                                       pihps.transform paling akhir, diverifikasi `download`)
 
 Seri ditulis kolumnar (satu array tanggal bersama + array harga per komoditas, `null` bila
 kosong) supaya kecil untuk HP. Setiap file divalidasi terhadap skemanya dan batas ukuran
@@ -26,7 +28,9 @@ import json
 import logging
 import shutil
 import sys
+import time
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -409,23 +413,88 @@ def export(db_path: Path, out_dir: Path, *, generated_at: str | None = None) -> 
 
 
 # ---------------------------------------------------------------------- CLI
-def download(dest: Path, *, include_marts: bool = True) -> None:
-    """Salin serving/ (dan marts/ untuk halaman Jelajahi) dari R2 ke direktori situs."""
-    from pihps.config import R2Config
-    from pihps.storage import R2Storage
+class InconsistentPublish(RuntimeError):
+    """Isi R2 tidak cocok dengan indeks publish (publish sedang berjalan atau putus)."""
 
-    store = R2Storage(R2Config.from_env())
-    prefixes = [f"{SERVING_PREFIX}/"] + (["marts/"] if include_marts else [])
-    n = 0
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _download_once(store: Any, dest: Path, prefixes: tuple[str, ...], workers: int) -> int:
+    from pihps.transform import PUBLISH_INDEX_KEY
+
+    index_path = dest / PUBLISH_INDEX_KEY
+    index_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        store.download_file(PUBLISH_INDEX_KEY, str(index_path))
+    except Exception as exc:
+        raise InconsistentPublish(f"{PUBLISH_INDEX_KEY} tidak terbaca: {exc}") from exc
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    wanted = {k: sha for k, sha in index["files"].items() if k.startswith(prefixes)}
+    if f"{SERVING_PREFIX}/meta.json" not in wanted:
+        raise InconsistentPublish("serving/meta.json tidak ada di indeks publish")
+
+    def fetch(item: tuple[str, str]) -> str | None:
+        key, sha = item
+        path = dest / key
+        if path.exists() and _sha256(path) == sha:
+            return None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            store.download_file(key, str(path))
+        except Exception as exc:  # noqa: BLE001 - dikumpulkan, lalu dicoba ulang bersama
+            return f"{key}: {exc}"
+        return None if _sha256(path) == sha else f"{key}: sha256 berbeda"
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        problems = [p for p in pool.map(fetch, wanted.items()) if p]
+    if problems:
+        raise InconsistentPublish(
+            f"{len(problems)} dari {len(wanted)} file tidak cocok dengan indeks publish "
+            f"{index.get('dipublish_pada')}: " + "; ".join(problems[:5])
+        )
+    # sisa build lain (mis. unduhan sebelumnya) tidak boleh ikut ke situs
     for prefix in prefixes:
-        for obj in store.list_objects(prefix):
-            path = dest / obj["Key"]
-            path.parent.mkdir(parents=True, exist_ok=True)
-            store.download_file(obj["Key"], str(path))
-            n += 1
-    if not (dest / SERVING_PREFIX / "meta.json").exists():
-        raise RuntimeError("serving/meta.json tidak ada di R2; jalankan workflow transform dulu")
-    log.info("unduh %d file ke %s", n, dest)
+        for path in (dest / prefix).rglob("*"):
+            key = path.relative_to(dest).as_posix()
+            if path.is_file() and key not in wanted and key != PUBLISH_INDEX_KEY:
+                path.unlink()
+    return len(wanted)
+
+
+def download(
+    dest: Path,
+    *,
+    include_marts: bool = True,
+    store: Any = None,
+    attempts: int = 5,
+    wait_s: float = 45.0,
+    workers: int = 16,
+) -> None:
+    """Salin serving/ (dan marts/ untuk halaman Jelajahi) dari R2 ke direktori situs.
+
+    Setiap file diverifikasi terhadap sha256 di indeks publish, sehingga situs tidak pernah
+    dibangun dari campuran dua build. Bila tidak cocok (transform sedang publish, +-40 detik),
+    ditunggu lalu dicoba ulang; tetap tidak cocok = gagal dan situs lama dipertahankan.
+    """
+    if store is None:
+        from pihps.config import R2Config
+        from pihps.storage import R2Storage
+
+        store = R2Storage(R2Config.from_env())
+    prefixes = (f"{SERVING_PREFIX}/", "marts/") if include_marts else (f"{SERVING_PREFIX}/",)
+    for attempt in range(1, attempts + 1):
+        try:
+            n = _download_once(store, dest, prefixes, workers)
+        except InconsistentPublish as exc:
+            if attempt == attempts:
+                raise
+            log.warning("percobaan %d/%d: %s", attempt, attempts, exc)
+            time.sleep(wait_s)
+        else:
+            log.info("unduh %d file ke %s, sha256 cocok", n, dest)
+            return
 
 
 def demo(dest: Path, *, start: date, end: date, work: Path) -> None:
@@ -470,7 +539,7 @@ def main(argv: list[str] | None = None) -> int:
             download(args.dest, include_marts=not args.no_marts)
         else:
             demo(args.dest, start=args.start, end=args.end, work=args.work)
-    except ContractError as exc:
+    except (ContractError, InconsistentPublish) as exc:
         log.error("%s", exc)
         return 1
     return 0

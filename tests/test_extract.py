@@ -143,7 +143,7 @@ def make_server(
     return handler, calls
 
 
-def run_extractor(tmp_path, handler, **params):
+def run_extractor(tmp_path, handler, *, expected_regencies=None, **params):
     defaults = dict(
         start=date(2026, 10, 26),
         end=date(2026, 11, 1),
@@ -152,7 +152,14 @@ def run_extractor(tmp_path, handler, **params):
     )
     defaults.update(params)
     client = PihpsClient(min_interval=0, max_retries=1, transport=httpx.MockTransport(handler))
-    ext = Extractor(client, LocalSink(tmp_path), RunParams(**defaults), RUN_ID, INGEST)
+    ext = Extractor(
+        client,
+        LocalSink(tmp_path),
+        RunParams(**defaults),
+        RUN_ID,
+        INGEST,
+        expected_regencies=expected_regencies or {1: 3, 2: 1},  # lihat REGENCIES
+    )
     return ext.run()
 
 
@@ -231,6 +238,41 @@ def test_failure_in_one_region_does_not_stop_run(tmp_path):
     # provinsi setelah DKI tetap diambil
     assert m["summary"]["succeeded"] == m["summary"]["requests_total"] - 1
     assert m["summary"]["requests_total"] == 3 + 1 + 34
+
+
+def test_short_province_list_fails_run(tmp_path):
+    """GetRefProvince = [{}] (HTTP 200) dulu menghasilkan run sukses yang hanya berisi nasional."""
+    server, _ = make_server()
+
+    def handler(request):
+        if request.url.path.endswith("GetRefProvince"):
+            return httpx.Response(200, content=b'{"data":[{}]}')
+        return server(request)
+
+    m = run_extractor(tmp_path, handler, price_types=[1], levels=["nasional", "provinsi"])
+    assert m["status"] == "failed"
+    assert m["summary"]["grid_requests"] == 1  # yang bisa diambil tetap disimpan
+    [sf] = m["silent_failures"]
+    assert "0 provinsi, seharusnya 34" in sf["reason"]
+
+
+def test_short_regency_list_fails_run(tmp_path):
+    handler, _ = make_server()
+    m = run_extractor(tmp_path, handler, expected_regencies={1: 100, 2: 1})
+    assert m["status"] == "failed"
+    [sf] = m["silent_failures"]
+    assert sf["jenis_pasar"] == "pasar_tradisional"
+    assert "3 kab/kota, biasanya 100" in sf["reason"]
+    assert m["summary"]["failed"] == 0
+    # tanpa level kab/kota (run pagi) daftar kab/kota tidak diambil dan tidak diperiksa
+    m = run_extractor(
+        tmp_path / "pagi",
+        handler,
+        expected_regencies={1: 100},
+        price_types=[1],
+        levels=["nasional", "provinsi"],
+    )
+    assert m["status"] == "success"
 
 
 def test_silent_failure_marks_run_failed(tmp_path):
