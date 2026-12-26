@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { badgeArah, gridKomoditas, hitungHtml, judulInsight, kartu, penggerak, ringkasan, sorotanHtml, sparkline, ubahRingkas, type RenderCtx } from "../../src/lib/render";
+import { badgeArah, cakupanHtml, gridKomoditas, hitungHtml, judulInsight, kartu, penggerak, ringkasan, sorotanHtml, sparkline, ubahRingkas, type RenderCtx } from "../../src/lib/render";
 import { keCsv } from "../../src/lib/duck";
 import { kelasOf, legendaPeta, nasionalDari, palingTimpang, ringkas, ringkasPeta, sorotanPeta, tabelPeta } from "../../src/lib/peta";
 import type { Komoditas, PasarWilayah, PetaBaris, Terkini } from "../../src/lib/types";
@@ -90,6 +90,26 @@ describe("grid & ringkasan", () => {
     expect(judulInsight(pasar, ctx)).toBe("Beras <Bawah> naik 2,8% dalam seminggu");
     const sepi = { ...pasar, terkini: pasar.terkini.map((x) => ({ ...x, arah_7h: "tetap" as const, perubahan_pct_7h: 0 })) };
     expect(judulInsight(sepi, ctx)).toBe("Harga pangan stabil dibanding minggu lalu");
+  });
+  it("judul tidak mengaku stabil bila tidak ada pembanding", () => {
+    const tanpa = (over: Partial<Terkini>) => ({
+      ...pasar,
+      terkini: pasar.terkini.map((x) => ({ ...x, arah_7h: null, perubahan_pct_7h: null, ...over })),
+    });
+    expect(judulInsight(tanpa({}), ctx)).toBe("Harga pangan per 30 Okt 2026");
+    expect(judulInsight(tanpa({ is_aktif: false, tanggal: "2020-09-24" }), ctx)).toBe("Data harga terakhir 24 Sep 2020");
+    // seri lama yang punya arah pun tidak dihitung sebagai perubahan minggu ini
+    const lama = { ...pasar, terkini: pasar.terkini.map((x) => ({ ...x, is_aktif: false })) };
+    expect(judulInsight(lama, ctx)).toBe("Data harga terakhir 30 Okt 2026");
+    expect(judulInsight({ ...pasar, terkini: [] }, ctx)).toBe("Belum ada data harga");
+  });
+  it("menjelaskan cakupan nasional dan tanggal yang ditahan", () => {
+    const c = { jenis_pasar_id: 1 as const, tanggal: "2026-12-23", n_provinsi: 34, tanggal_terbaru: "2026-12-25", n_provinsi_terbaru: 8 };
+    const nas = { ...ctx, isNasional: true, cakupan: [c] };
+    expect(cakupanHtml(pasar, nas).value).toContain("34 provinsi per 23 Des 2026. Data 25 Des 2026 belum dipakai karena baru ada dari 8 provinsi.");
+    expect(cakupanHtml(pasar, { ...nas, cakupan: [{ ...c, tanggal_terbaru: c.tanggal }] }).value).not.toContain("belum dipakai");
+    expect(cakupanHtml(pasar, { ...nas, isNasional: false }).value).toBe("");
+    expect(cakupanHtml(pasar, { ...nas, cakupan: undefined }).value).toBe("");
   });
   it("hitungan naik/turun/stabil & kartu sorotan tanpa duplikat", () => {
     expect(hitungHtml(ringkasan(pasar, ctx)).value).toContain("<strong>1</strong> naik");

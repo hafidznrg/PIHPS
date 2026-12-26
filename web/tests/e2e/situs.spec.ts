@@ -19,7 +19,7 @@ async function tanpaLuberHorizontal(page: Page) {
 test("beranda: judul insight, sorotan, papan, dan grafik", async ({ page }) => {
   const errs = pantauGalat(page);
   await page.goto("./");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/dalam seminggu|stabil/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/dalam seminggu|stabil|Harga pangan per/);
   await expect(page.locator(".kicker").first()).toContainText("Rata-rata nasional");
   const panel = page.locator(".panel-pasar:not([hidden])");
   await expect(panel).toHaveCount(1);

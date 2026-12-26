@@ -3,13 +3,14 @@
 
 import { html, raw, type Raw } from "./html";
 import { persen, rupiah, satuan, tanggalPendek } from "./format";
-import type { Arah, Kategori, Komoditas, PasarWilayah, Terkini } from "./types";
+import type { Arah, CakupanNasional, Kategori, Komoditas, PasarWilayah, Terkini } from "./types";
 
 export interface RenderCtx {
   base: string; // import.meta.env.BASE_URL, diakhiri "/"
   komoditas: Map<string, Komoditas>;
   kategori: Kategori[];
   isNasional: boolean;
+  cakupan?: CakupanNasional[] | undefined; // hanya dipakai panel nasional
 }
 
 const ARAH_LABEL: Record<Arah, string> = { naik: "Naik", turun: "Turun", tetap: "Stabil" };
@@ -156,7 +157,13 @@ export function judulInsight(pasar: PasarWilayah, ctx: RenderCtx): string {
   const { naik, turun } = penggerak(pasar, ctx);
   const kandidat = [naik, turun].filter((t): t is Terkini => t != null);
   const t = kandidat.sort((a, b) => Math.abs(b.perubahan_pct_7h!) - Math.abs(a.perubahan_pct_7h!))[0];
-  if (!t) return "Harga pangan stabil dibanding minggu lalu";
+  if (!t) {
+    // "stabil" hanya bila memang ada pembanding dan semuanya tetap
+    if (ringkasan(pasar, ctx).total > 0) return "Harga pangan stabil dibanding minggu lalu";
+    const terakhir = pasar.terkini.reduce((m, x) => (x.tanggal > m ? x.tanggal : m), "");
+    if (!terakhir) return "Belum ada data harga";
+    return aktifLevel2(pasar, ctx).length > 0 ? `Harga pangan per ${tanggalPendek(terakhir)}` : `Data harga terakhir ${tanggalPendek(terakhir)}`;
+  }
   const nama = ctx.komoditas.get(t.komoditas_id)?.nama ?? t.komoditas_id;
   return `${nama} ${t.arah_7h === "naik" ? "naik" : "turun"} ${persen(Math.abs(t.perubahan_pct_7h!), { tanda: false })} dalam seminggu`;
 }
@@ -170,6 +177,17 @@ export function hitungHtml(r: Ringkasan): Raw {
   <span class="hitung__n ubah--tetap"><strong>${String(r.tetap)}</strong> stabil</span>
   <span class="hitung__ket">dari ${String(r.total)} komoditas, dibanding minggu lalu</span>
 </p>`;
+}
+
+/** Berapa provinsi di balik angka nasional, dan tanggal lebih baru yang ditahan (bila ada). */
+export function cakupanHtml(pasar: PasarWilayah, ctx: RenderCtx): Raw {
+  const c = ctx.isNasional ? ctx.cakupan?.find((x) => x.jenis_pasar_id === pasar.jenis_pasar_id) : undefined;
+  if (!c) return raw("");
+  const ditahan =
+    c.tanggal_terbaru > c.tanggal
+      ? ` Data ${tanggalPendek(c.tanggal_terbaru)} belum dipakai karena baru ada dari ${c.n_provinsi_terbaru} provinsi.`
+      : "";
+  return html`<p class="catatan">Rata-rata dari ${String(c.n_provinsi)} provinsi per ${tanggalPendek(c.tanggal)}.${ditahan}</p>`;
 }
 
 export interface Timpang {
@@ -263,7 +281,7 @@ export const BERAS_ACUAN = "com_3";
 
 /** Satu panel jenis pasar di beranda/wilayah: hitungan, sorotan, papan lengkap. */
 export function panelBeranda(pasar: PasarWilayah, ctx: RenderCtx, timpang: Timpang[] = []): Raw {
-  return html`${hitungHtml(ringkasan(pasar, ctx))}${sorotanHtml(pasar, ctx, timpang)}
+  return html`${hitungHtml(ringkasan(pasar, ctx))}${cakupanHtml(pasar, ctx)}${sorotanHtml(pasar, ctx, timpang)}
 <section class="papan-bagian" aria-label="Semua komoditas">
   <div class="papan-bagian__kepala">
     <h2 class="label">Semua komoditas</h2>
