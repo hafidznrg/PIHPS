@@ -153,14 +153,25 @@ Detail layout raw: `docs/raw-layout.md`; detail model & tes: `transform/README.m
 
 | Kondisi | Deteksi | Alert |
 | --- | --- | --- |
-| Workflow gagal / crash | `if: failure()` | Telegram + link run |
+| Workflow gagal / crash / timeout | `if: failure() \|\| cancelled()` (`failure()` saja tidak berjalan saat timeout) | Telegram + link run |
 | Kegagalan senyap | Nasional pasar tradisional kosong, atau (gagal + kosong) / request harga > 10% di pasar tradisional atau pedagang besar (pasar modern & produsen: peringatan) | Run berstatus gagal |
 | Daftar wilayah menyusut | Provinsi < 34, atau kab/kota per jenis pasar < 95% dari biasanya (110/78/75/143) | Run extract gagal; wilayah yang tersisa tetap disimpan |
 | Raw tidak lengkap | Ada file raw di manifest yang gagal diunduh setelah dicoba ulang | Transform gagal sebelum build, tidak ada yang dipublish, Telegram |
 | Isi R2 campuran dua build | sha256 file tidak cocok dengan `serving/_publish.json` setelah 5 percobaan | Build web gagal, situs lama dipertahankan, Telegram |
 | Data basi | Workflow `freshness` (17.47 WIB): harga nasional pasar tradisional terbaru > 3 hari kerja (di luar libur nasional & cuti bersama), atau `marts/_build.json` > 30 jam | Run gagal + Telegram |
+| Cakupan menyusut | `freshness`: tanggal terakhir dengan ≥ 80% provinsi biasanya tertinggal > 2 hari kerja, per jenis pasar | Run gagal + Telegram |
+| Situs tertahan | `freshness` membandingkan `meta.json` yang tayang dengan R2 (toleransi 3 jam); pembaca melihat spanduk bila situs > 48 jam tidak diperbarui | Run gagal + Telegram |
+| Semua cron GitHub mati | Ping `freshness` ke healthchecks.io lewat secret opsional `HEALTHCHECK_URL` (**belum dipasang**) | Email/Telegram dari healthchecks.io |
 | Cron tidak jalan | Ringkasan harian (selalu dikirim, sukses maupun gagal) tidak masuk | Ketiadaan pesan |
-| Kualitas data | dbt tests: unik, not null, relationships, harga raw terparse (error); rentang harga wajar, lonjakan, kelengkapan nasional (warn) | Error: workflow `transform` gagal, publish dibatalkan, Telegram. Warn: tetap publish, jumlah di ringkasan Telegram |
+| Kualitas data | dbt tests: unik, not null, relationships, harga raw terparse (error); rentang harga wajar, lonjakan, kelengkapan nasional (warn) | Error: workflow `transform` gagal, publish dibatalkan, Telegram. Warn: tetap publish, ⚠️ di Telegram hanya bila jumlah barisnya bertambah dibanding build terakhir |
+
+`freshness` mengirim Telegram saat masalahnya baru, saat pulih, dan sebagai pengingat tiap 7 hari
+(state di `monitoring/freshness.json` di R2, hanya dari `main`); run tetap merah selama bermasalah.
+
+Memasang pemantau di luar GitHub (sekali saja, oleh pemilik akun): buat check di healthchecks.io
+dengan period 1 hari dan grace 18 jam (cron GitHub biasa terlambat sampai ±10 jam), hubungkan ke
+email atau Telegram, lalu simpan ping URL-nya: `gh secret set HEALTHCHECK_URL`. Ini juga menangkap
+kasus GitHub menonaktifkan cron setelah 60 hari tanpa aktivitas repo.
 
 ## Web (F4)
 
@@ -253,3 +264,6 @@ Detail layout raw: `docs/raw-layout.md`; detail model & tes: `transform/README.m
 | 26 Des 2026 | `serving/_publish.json` (sha256 marts + serving) diunggah paling akhir dan diverifikasi saat build web, dicoba ulang 5 × 45 detik | Cukup untuk menolak campuran dua build tanpa mengubah layout R2; prefix per build + penunjuk ditunda karena baru berguna untuk rollback |
 | 26 Des 2026 | Publish ke R2 hanya dari `main`; run `transform` di branch tetap build & tes penuh dengan data nyata | Logika yang belum di-review tidak boleh tayang. `extract` di branch tetap menulis raw karena raw hanya bertambah |
 | 26 Des 2026 | Jumlah kab/kota acuan ditulis tetap di `extract.py`, toleransi 5% | Angkanya tidak berubah sejak 1 Nov; baseline dinamis dari manifest bisa ikut menyusut diam-diam |
+| 26 Des 2026 | Alarm cakupan = selisih hari kerja dari tanggal `srv_cakupan_nasional` terakhir, batas 2 | Memakai definisi yang sama dengan angka di situs. Disimulasikan ke data 2020–2026: 3 alarm, semuanya penyusutan nyata pasar modern (Nov 2023, Okt & Des 2026); kasus Desember berbunyi 18 Des, bukan 22 Des. Perubahan yang menetap diterima setelah ±11 hari publikasi |
+| 26 Des 2026 | Peringatan dbt dibandingkan dengan `marts/_build.json` di R2; yang tidak bertambah hanya disebut jumlahnya | 108 dari 111 pesan transform berikon ⚠️ sehingga tidak lagi dibaca; lonjakan benar-benar bertambah hanya di 3 dari 84 hari terakhir |
+| 26 Des 2026 | Alert memakai `failure() \|\| cancelled()` | Diuji di run nyata ([51946051069](https://github.com/hafidznrg/PIHPS/actions/runs/51946051069)): saat timeout langkah `if: failure()` dilewati, yang baru terkirim |
