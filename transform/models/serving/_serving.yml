@@ -1,10 +1,19 @@
 version: 2
 
 models:
+  - name: srv_cakupan_nasional
+    description: Jumlah provinsi berharga per tanggal x jenis pasar; penentu tanggal nasional yang layak pakai.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [jenis_pasar_id, tanggal]
+    columns:
+      - name: is_cukup
+        data_tests: [not_null]
   - name: srv_harga_bersih
-    description: Sel fct_harga_harian tanpa outlier; dasar semua model serving.
+    description: Sel fct_harga_harian tanpa outlier & tanpa angka nasional bercakupan kurang; dasar semua model serving.
   - name: srv_tanggal_acuan
-    description: Satu baris, tanggal harga terbaru nasional pasar tradisional.
+    description: Satu baris, tanggal harga terbaru nasional pasar tradisional yang cakupan provinsinya cukup.
     columns:
       - name: tanggal_acuan
         data_tests: [not_null]
