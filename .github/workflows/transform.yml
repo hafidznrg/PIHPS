@@ -1,13 +1,24 @@
 name: transform
 
 # F2: raw (R2) -> dbt-duckdb -> staging & marts Parquet (R2). Lihat docs/PLAN.md.
-# Berjalan otomatis setelah extract harian / backfill selesai (sukses maupun gagal sebagian:
+# Berjalan otomatis saat kode transformasi berubah di main, dan setelah extract harian / backfill
+# selesai (sukses maupun gagal sebagian:
 # file yang berhasil tetap tercatat di manifest dan layak diolah).
 # Raw disalin lewat manifest ke data/raw dan di-cache, jadi run harian hanya mengunduh file baru.
 on:
   workflow_run:
     workflows: [extract, backfill]
     types: [completed]
+  # Logika transform / serving berubah di main -> bangun ulang & publish, supaya situs tidak
+  # menayangkan data dari versi kode lama. Workflow web menyusul lewat workflow_run.
+  push:
+    branches: [main]
+    paths:
+      - "transform/**"
+      - "src/pihps/transform.py"
+      - "src/pihps/serving.py"
+      - "src/pihps/serving_schemas/**"
+      - ".github/workflows/transform.yml"
   workflow_dispatch:
     inputs:
       publish:
