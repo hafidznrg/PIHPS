@@ -175,5 +175,3 @@ test("jelajahi: DuckDB-WASM menjalankan SQL atas Parquet", async ({ page }) => {
   await expect(page.locator("#hasil [role=alert]")).toContainText("tabel_tidak_ada");
   expect(errs.filter((e) => !e.includes("tabel_tidak_ada"))).toEqual([]);
 });
-
-test("SEMENTARA: sengaja gagal", () => expect(1).toBe(2));
