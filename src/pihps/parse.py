@@ -5,9 +5,15 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 _DATE_KEY = re.compile(r"^\d{2}/\d{2}/\d{4}$")
+# Ribuan boleh dipisah koma atau titik (3 digit per kelompok); 1-2 digit di belakang pemisah
+# yang lain = desimal. '16,450' = 16450; '16,450.50' dan '16450.5' = desimal, bukan 1.645.050.
+_THOUSANDS = re.compile(r"\d+|\d{1,3}(,\d{3})+|\d{1,3}(\.\d{3})+")
+_DECIMAL_DOT = re.compile(r"(\d+|\d{1,3}(,\d{3})+)\.\d{1,2}")
+_DECIMAL_COMMA = re.compile(r"(\d+|\d{1,3}(\.\d{3})+),\d{1,2}")
 _MISSING = {"", "-", "0", None}
 
 
@@ -20,17 +26,25 @@ class PriceRow:
 
 
 def parse_price(value: Any) -> int | None:
-    """'16,450' -> 16450; '-' / '' / None -> None."""
+    """'16,450' -> 16450; '16,450.50' -> 16451; '-' / '' / None -> None."""
     if value in _MISSING:
         return None
     if isinstance(value, int | float):
-        return int(value) or None
-    cleaned = str(value).strip().replace(",", "").replace(".", "")
-    if cleaned in _MISSING:
+        return _round(str(value)) or None
+    text = str(value).strip()
+    if text in _MISSING:
         return None
-    if not cleaned.isdigit():
-        raise ValueError(f"Format harga tak dikenal: {value!r}")
-    return int(cleaned) or None
+    if _THOUSANDS.fullmatch(text):
+        return int(text.replace(",", "").replace(".", "")) or None
+    if _DECIMAL_DOT.fullmatch(text):
+        return _round(text.replace(",", "")) or None
+    if _DECIMAL_COMMA.fullmatch(text):
+        return _round(text.replace(".", "").replace(",", ".")) or None
+    raise ValueError(f"Format harga tak dikenal: {value!r}")
+
+
+def _round(text: str) -> int:
+    return int(Decimal(text).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
 def date_columns(record: dict[str, Any]) -> list[str]:

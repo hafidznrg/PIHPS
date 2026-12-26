@@ -2,7 +2,8 @@
 import Base from "../../layouts/Base.astro";
 import { getMeta, getTren, komoditasMap } from "../../lib/data";
 import { persen, rupiah, satuan, tanggalPanjang, tanggalPendek } from "../../lib/format";
-import { badgeArah } from "../../lib/render";
+import { tanggalPeta } from "../../lib/peta";
+import { badgeArah, perTanggal } from "../../lib/render";
 import { dataUrl, href, wilayahHref } from "../../lib/url";
 import type { JenisPasarId } from "../../lib/types";
 
@@ -29,12 +30,14 @@ const alur: { id: JenisPasarId; ket: string }[] = [
 const rantai = alur
   .map((a) => ({ ...a, t: nasional.get(a.id) }))
   .filter((a) => a.t?.is_aktif)
-  .map((a) => ({ ...a, harga: a.t!.harga }));
+  .map((a) => ({ ...a, harga: a.t!.harga, tanggal: a.t!.tanggal }));
+const rantaiTerbaru = tanggalPeta(rantai, meta.tanggal_acuan);
 const naikDari = (i: number) => (i > 0 ? ((rantai[i]!.harga - rantai[i - 1]!.harga) / rantai[i - 1]!.harga) * 100 : null);
 const produsen = rantai.find((r) => r.id === 4)?.harga;
 const eceran = rantai.find((r) => r.id === 1)?.harga;
 
 const provinsi = tren.provinsi_terkini;
+const provTerbaru = tanggalPeta(provinsi, meta.tanggal_acuan);
 const maxProv = Math.max(...provinsi.map((p) => p.harga), 1);
 const nasionalEceran = nasional.get(1)?.is_aktif ? nasional.get(1)!.harga : null;
 const pembanding = utama
@@ -92,7 +95,7 @@ const clientCtx = {
           <dt>{b.label}</dt>
           <dd>{b.harga != null ? rupiah(b.harga) : "–"}</dd>
           {b.pct != null && (
-            <dd class={`catatan ${b.pct > 0.5 ? "ubah--naik" : b.pct < -0.5 ? "ubah--turun" : ""}`}>{persen(b.pct)} sampai hari ini</dd>
+            <dd class={`catatan ${b.pct > 0.5 ? "ubah--naik" : b.pct < -0.5 ? "ubah--turun" : ""}`}>{persen(b.pct)} sampai {tanggalPendek(utama!.tanggal)}</dd>
           )}
         </div>
       ))}
@@ -115,7 +118,7 @@ const clientCtx = {
           return (
             <li class="alur__langkah">
               <span class="alur__nama">{pasarNama.get(r.id)}</span>
-              <span class="alur__ket">{r.ket}</span>
+              <span class="alur__ket">{r.ket}<Fragment set:html={perTanggal(r.tanggal, rantaiTerbaru).value} /></span>
               <span class="alur__harga">{rupiah(r.harga)}</span>
               <span class={`alur__naik${naik != null && naik > 0 ? " ubah--naik" : naik != null && naik < 0 ? " ubah--turun" : ""}`}>{naik != null ? `${persen(naik)} dari sebelumnya` : "titik awal"}</span>
             </li>
@@ -158,7 +161,7 @@ const clientCtx = {
       <ul class="batang-daftar">
         {provinsi.map((p) => (
           <li class="batang">
-            <a href={wilayahHref(p.kode_wilayah)}>{p.nama}</a>
+            <span><a href={wilayahHref(p.kode_wilayah)}>{p.nama}</a><Fragment set:html={perTanggal(p.tanggal, provTerbaru).value} /></span>
             <span class="batang__isi">
               <span style={`width:${((p.harga / maxProv) * 100).toFixed(1)}%`} />
               {nasionalEceran && <i style={`left:${((nasionalEceran / maxProv) * 100).toFixed(1)}%`} />}

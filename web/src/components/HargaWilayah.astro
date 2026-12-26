@@ -8,7 +8,7 @@ import WilayahPicker from "./WilayahPicker.astro";
 import { getMeta, getPeta, getWilayah, komoditasMap } from "../lib/data";
 import { tanggalPanjang, tanggalPendek } from "../lib/format";
 import { urutTimpang, type TimpangPeta } from "../lib/peta";
-import { judulInsight, panelBeranda, type RenderCtx, type Timpang } from "../lib/render";
+import { judulInsight, panelBeranda, tanggalPasar, type RenderCtx, type Timpang } from "../lib/render";
 import { BASE, href } from "../lib/url";
 import type { JenisPasarId } from "../lib/types";
 
@@ -20,12 +20,12 @@ const meta = getMeta();
 const doc = getWilayah(kode);
 const w = doc.wilayah;
 const isNasional = w.level === "nasional";
-const ctx: RenderCtx = { base: BASE, komoditas: komoditasMap(meta), kategori: meta.kategori, isNasional, cakupan: meta.cakupan_nasional };
+const ctx: RenderCtx = { base: BASE, komoditas: komoditasMap(meta), kategori: meta.kategori, isNasional, cakupan: meta.cakupan_nasional, acuan: meta.tanggal_acuan };
 const pasarMeta = new Map(meta.jenis_pasar.map((p) => [p.id, p]));
 const urutan: JenisPasarId[] = [1, 2, 3, 4];
 const pasarList = [...doc.pasar].sort((a, b) => urutan.indexOf(a.jenis_pasar_id) - urutan.indexOf(b.jenis_pasar_id));
 const awal = pasarList.find((p) => p.jenis_pasar_id === 1) ?? pasarList[0];
-const tanggalData = awal?.terkini.reduce((m, t) => (t.tanggal > m ? t.tanggal : m), "") || doc.tanggal_acuan;
+const tanggalData = (pasarList[0] && tanggalPasar(pasarList[0])) || doc.tanggal_acuan;
 const lokasi = isNasional ? "Rata-rata nasional" : w.level === "kabkota" ? `${w.nama}, ${w.nama_provinsi ?? ""}` : w.nama;
 const level2 = meta.komoditas.filter((k) => k.level === 2).map((k) => k.id);
 
@@ -49,6 +49,7 @@ function timpangUntuk(id: JenisPasarId): Timpang[] {
 const panels = pasarList.map((p) => ({
   id: p.jenis_pasar_id,
   judul: judulInsight(p, ctx),
+  tanggal: tanggalPasar(p) || doc.tanggal_acuan,
   html: panelBeranda(p, ctx, timpangUntuk(p.jenis_pasar_id)).value,
 }));
 const komoditasAwal = meta.komoditas.find((k) => k.level === 2 && awal?.harian.harga[k.id]?.some((v) => v != null))?.id ?? "com_1";
@@ -72,7 +73,7 @@ const grafikCtx = {
 </div>
 
 <section class="hero hero--insight">
-  <p class="kicker">{lokasi} · <time datetime={tanggalData}>{tanggalPanjang(tanggalData)}</time></p>
+  <p class="kicker">{lokasi} · <time id="tanggal-insight" datetime={tanggalData}>{tanggalPanjang(tanggalData)}</time></p>
   <h1 id="judul-insight">{panels[0]?.judul ?? `Harga pangan di ${w.nama}`}</h1>
 </section>
 
@@ -81,7 +82,7 @@ const grafikCtx = {
 ) : (
   <div id="harga" aria-live="polite">
     {panels.map((p, i) => (
-      <div class="panel-pasar" data-pasar={p.id} data-judul={p.judul} hidden={i !== 0}>
+      <div class="panel-pasar" data-pasar={p.id} data-judul={p.judul} data-tanggal={p.tanggal} hidden={i !== 0}>
         <Fragment set:html={p.html} />
       </div>
     ))}
@@ -124,7 +125,7 @@ const grafikCtx = {
 </p>
 
 <script>
-  import { bulanPendek, tanggalPendek } from "../lib/format";
+  import { bulanPendek, tanggalPanjang, tanggalPendek } from "../lib/format";
 
   interface View {
     pasar: { id: number; x: string[]; harga: Record<string, (number | null)[]> }[];
@@ -138,12 +139,17 @@ const grafikCtx = {
   // --- jenis pasar: semua panel sudah ada di HTML; cukup tukar yang tampil
   const pilihPasar = document.getElementById("pilih-pasar") as HTMLSelectElement | null;
   const judul = document.getElementById("judul-insight");
+  const tanggal = document.getElementById("tanggal-insight") as HTMLTimeElement | null;
   const panels = [...document.querySelectorAll<HTMLElement>(".panel-pasar")];
   pilihPasar?.addEventListener("change", () => {
     for (const p of panels) {
       const aktif = p.dataset["pasar"] === pilihPasar.value;
       p.hidden = !aktif;
       if (aktif && judul) judul.textContent = p.dataset["judul"] ?? "";
+      if (aktif && tanggal && p.dataset["tanggal"]) {
+        tanggal.dateTime = p.dataset["tanggal"];
+        tanggal.textContent = tanggalPanjang(p.dataset["tanggal"]);
+      }
     }
   });
 

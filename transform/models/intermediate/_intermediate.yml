@@ -1,0 +1,11 @@
+version: 2
+
+models:
+  - name: int_harga_median
+    description: Sel berharga dengan median jendela sekitarnya; tidak dipublish.
+  - name: int_outlier
+    description: Daftar sel dugaan salah input dan alasannya; tidak dipublish (lihat fct_harga_harian).
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [tanggal, jenis_pasar_id, kode_wilayah, komoditas_id]

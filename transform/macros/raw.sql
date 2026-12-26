@@ -48,7 +48,17 @@
   lower(regexp_replace(trim({{ col }}), '\s+', ' ', 'g'))
 {%- endmacro %}
 
-{#- '16,450' -> 16450; '', '-', '0' -> NULL. Sama dengan pihps.parse.parse_price. -#}
+{#- '16,450' -> 16450; '16,450.50' -> 16451 (desimal, bukan 1.645.050); '', '-', '0' -> NULL.
+    Format lain -> NULL dan menggagalkan assert_harga_raw_terparse. Sama dengan
+    pihps.parse.parse_price. Cabang pertama = format yang selama ini dipakai BI. -#}
 {% macro parse_harga(col) -%}
-  nullif(try_cast(nullif(regexp_replace(trim({{ col }}), '[,.]', '', 'g'), '-') as bigint), 0)
+  nullif(case
+    when regexp_full_match(trim({{ col }}), '\d+|\d{1,3}(,\d{3})+|\d{1,3}(\.\d{3})+')
+      then try_cast(regexp_replace(trim({{ col }}), '[,.]', '', 'g') as bigint)
+    when regexp_full_match(trim({{ col }}), '(\d+|\d{1,3}(,\d{3})+)\.\d{1,2}')
+      then cast(round(try_cast(replace(trim({{ col }}), ',', '') as decimal(18, 2))) as bigint)
+    when regexp_full_match(trim({{ col }}), '(\d+|\d{1,3}(\.\d{3})+),\d{1,2}')
+      then cast(round(try_cast(
+        replace(replace(trim({{ col }}), '.', ''), ',', '.') as decimal(18, 2))) as bigint)
+  end, 0)
 {%- endmacro %}

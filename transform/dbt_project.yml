@@ -32,6 +32,11 @@ vars:
   outlier_faktor: 3
   outlier_jendela: 5
   outlier_min_tetangga: 5
+  # Hari-hari terakhir seri: harga yang masih dalam N x dari harga nasional dianggap lonjakan asli.
+  outlier_faktor_nasional: 2
+  # Rata-rata (kategori/provinsi/nasional) yang memuat salah input ikut ditandai bila bergeser
+  # minimal sekian dari mediannya.
+  outlier_terbawa_min: 0.05
   # Serving: seri harian N hari terakhir; seri dianggap aktif bila data terakhirnya tidak
   # lebih tua dari N hari dari tanggal acuan; perubahan < ambang % dianggap "tetap".
   serving_hari_seri_harian: 90
@@ -47,6 +52,8 @@ models:
   pihps:
     staging:
       +materialized: view
+    intermediate:
+      +materialized: table
     marts:
       +materialized: external
       +format: parquet
