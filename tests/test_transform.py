@@ -14,6 +14,7 @@ from pihps.transform import (
     BUILD_INFO_KEY,
     MANIFEST_PREFIX,
     PUBLISH_INDEX_KEY,
+    BuildResult,
     dbt_build,
     format_report,
     profile_outputs,
@@ -284,6 +285,19 @@ def test_renamed_commodity_keeps_one_row_per_id(tmp_path):
             where nama_komoditas like 'Telur Ayam Ras%' and level_komoditas = 2 order by 1""",
     )
     assert [n for _, n in rows] == ["Telur Ayam Ras Segar"] * 2 + ["Telur Ayam Ras"] * 3
+
+
+def test_report_marks_only_new_warnings():
+    def report(failures: int, known: dict[str, int] | None) -> str:
+        w = [{"unique_id": "lonjakan", "status": "warn", "failures": failures, "message": ""}]
+        return format_report(None, BuildResult(True, {"warn": 1}, w, [], 1.0), None, None, known)
+
+    assert report(10, None).startswith("⚠️")
+    same = report(10, {"lonjakan": 10})
+    assert same.startswith("✅") and "Peringatan lama tidak bertambah: 1 tes" in same
+    more = report(12, {"lonjakan": 10})
+    assert more.startswith("⚠️") and "12 baris (+2 sejak build terakhir)" in more
+    assert report(9, {"lonjakan": 10}).startswith("✅")
 
 
 # ----------------------------------------------------------- sync & publish

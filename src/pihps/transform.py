@@ -484,9 +484,14 @@ def format_report(
     build: BuildResult,
     profile: dict[str, Any] | None,
     published: dict[str, Any] | None,
+    known_warnings: dict[str, int] | None = None,
 ) -> str:
+    """`known_warnings` {tes: jumlah baris} dari build terakhir yang dipublish: peringatan yang
+    tidak bertambah cukup disebut jumlahnya, supaya ⚠️ hanya berarti ada yang baru."""
+    known = known_warnings or {}
+    fresh = [w for w in build.warnings if (w["failures"] or 0) > known.get(w["unique_id"], 0)]
     icon = "✅" if build.success else "❌"
-    if build.success and build.warnings:
+    if build.success and fresh:
         icon = "⚠️"
     lines = [f"{icon} PIHPS transform ({'sukses' if build.success else 'gagal'})"]
     if sync:
@@ -504,8 +509,12 @@ def format_report(
             f"fakta {profile['fakta']['baris']:,} baris; "
             f"{profile['revisi']['sel_direvisi']:,} sel direvisi"
         )
-    for w in build.warnings[:8]:
-        lines.append(f"⚠️ {w['unique_id']}: {w['failures']} baris")
+    for w in fresh[:8]:
+        before = known.get(w["unique_id"])
+        diff = "" if before is None else f" (+{w['failures'] - before} sejak build terakhir)"
+        lines.append(f"⚠️ {w['unique_id']}: {w['failures']} baris{diff}")
+    if len(build.warnings) > len(fresh):
+        lines.append(f"Peringatan lama tidak bertambah: {len(build.warnings) - len(fresh)} tes")
     for e in build.errors[:8]:
         lines.append(f"❌ {e['unique_id']}: {(e.get('message') or '')[:150]}")
     if published:
@@ -607,10 +616,22 @@ def _fail_incomplete_raw(sync: SyncStats, args: argparse.Namespace) -> int:
     return EXIT_FAILED
 
 
+def published_warnings(store: Any) -> dict[str, int] | None:
+    """Peringatan dbt pada build yang sekarang ada di R2; None bila tidak terbaca."""
+    try:
+        warnings = store.get_json(BUILD_INFO_KEY)["dbt"]["warnings"]
+        return {w["unique_id"]: w["failures"] or 0 for w in warnings}
+    except Exception as exc:  # noqa: BLE001 - hanya pelengkap laporan
+        log.warning("peringatan build sebelumnya tidak terbaca: %s", exc)
+        return None
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     sync = sync_raw(_store(), args.raw_dir) if args.source == "r2" else None
     if sync and len(sync.files_missing) > args.allow_missing:
         return _fail_incomplete_raw(sync, args)
+    # dibaca sebelum publish menimpanya
+    known_warnings = published_warnings(_store()) if args.source == "r2" else None
     build = dbt_build(args.raw_dir, args.out_dir, args.db)
     profile = None
     if build.success:
@@ -655,7 +676,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             log.exception("publish gagal")
             publish_error = f"{type(exc).__name__}: {exc}"
 
-    report = format_report(sync, build, profile, published)
+    report = format_report(sync, build, profile, published, known_warnings)
     if serving_info:
         report += (
             f"\nServing: {serving_info['files']} file JSON, {serving_info['bytes'] / 1e3:.0f} KB, "
