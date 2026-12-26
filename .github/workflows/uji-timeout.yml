@@ -1,0 +1,25 @@
+name: uji-timeout
+# SEMENTARA: membuktikan alert berbunyi saat job timeout. Dihapus sebelum PR siap.
+on:
+  push:
+    branches: [alarm-bermakna]
+permissions:
+  contents: read
+jobs:
+  uji:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: sleep 300
+      - name: Alert lama
+        if: failure()
+        run: echo "failure() berjalan"
+      - name: Alert on crash
+        if: failure() || cancelled()
+        env:
+          TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          curl -sS -o /dev/null -w "telegram HTTP %{http_code}\n" -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${CHAT}" \
+            --data-urlencode "text=🧪 Uji alert timeout (disengaja, abaikan)"
