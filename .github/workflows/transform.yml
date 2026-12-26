@@ -22,9 +22,12 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "unggah hasil ke R2 (staging/, marts/)"
+        description: "unggah hasil ke R2 (hanya berlaku di main; branch lain tidak pernah publish)"
         type: boolean
         default: true
+      allow_missing:
+        description: "lanjut walau N file raw gagal diunduh (hanya bila hilang permanen)"
+        default: "0"
 
 permissions:
   contents: read
@@ -60,9 +63,11 @@ jobs:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          IN_PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
+          # R2 produksi hanya ditulis dari main, supaya logika yang belum di-review tidak tayang.
+          IN_PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.publish) }}
+          IN_ALLOW_MISSING: ${{ inputs.allow_missing || '0' }}
         run: |
-          args=(--notify always)
+          args=(--notify always --allow-missing "$IN_ALLOW_MISSING")
           [ "$IN_PUBLISH" = "true" ] && args+=(--publish)
           uv run python -m pihps.transform run "${args[@]}"
 
