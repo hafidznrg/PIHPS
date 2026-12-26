@@ -155,6 +155,10 @@ Detail layout raw: `docs/raw-layout.md`; detail model & tes: `transform/README.m
 | --- | --- | --- |
 | Workflow gagal / crash / timeout | `if: failure() \|\| cancelled()` (`failure()` saja tidak berjalan saat timeout) | Telegram + link run |
 | Kegagalan senyap | Nasional pasar tradisional kosong, atau (gagal + kosong) / request harga > 10% di pasar tradisional atau pedagang besar (pasar modern & produsen: peringatan) | Run berstatus gagal |
+| Server BI terganggu | 503, redirect, koneksi putus, atau halaman HTML | Dicoba 4 kali per request; 10 gagal beruntun = tunggu 5/15/30 menit lalu lanjut; satu putaran ulang di akhir. Baru merah bila tetap gagal |
+| Run extract mati di tengah | Manifest berkala ±2 menit (`status: running`) | Telegram; file yang sudah tersimpan tetap diolah `transform` |
+| Tanggal bolong | Tes dbt `assert_tanggal_tidak_bolong` (hari kerja tanpa harga nasional, > 7 hari lalu) | Warn; ⚠️ bila bertambah. Run Minggu mengambil ulang 31 hari |
+| Tampilan situs rusak karena data | Tes e2e selain `@smoke` pada data nyata | Situs tetap terbit, run `web` merah, Telegram saat baru mulai gagal |
 | Daftar wilayah menyusut | Provinsi < 34, atau kab/kota per jenis pasar < 95% dari biasanya (110/78/75/143) | Run extract gagal; wilayah yang tersisa tetap disimpan |
 | Raw tidak lengkap | Ada file raw di manifest yang gagal diunduh setelah dicoba ulang | Transform gagal sebelum build, tidak ada yang dipublish, Telegram |
 | Isi R2 campuran dua build | sha256 file tidak cocok dengan `serving/_publish.json` setelah 5 percobaan | Build web gagal, situs lama dipertahankan, Telegram |
@@ -267,3 +271,7 @@ kasus GitHub menonaktifkan cron setelah 60 hari tanpa aktivitas repo.
 | 26 Des 2026 | Alarm cakupan = selisih hari kerja dari tanggal `srv_cakupan_nasional` terakhir, batas 2 | Memakai definisi yang sama dengan angka di situs. Disimulasikan ke data 2020–2026: 3 alarm, semuanya penyusutan nyata pasar modern (Nov 2023, Okt & Des 2026); kasus Desember berbunyi 18 Des, bukan 22 Des. Perubahan yang menetap diterima setelah ±11 hari publikasi |
 | 26 Des 2026 | Peringatan dbt dibandingkan dengan `marts/_build.json` di R2; yang tidak bertambah hanya disebut jumlahnya | 108 dari 111 pesan transform berikon ⚠️ sehingga tidak lagi dibaca; lonjakan benar-benar bertambah hanya di 3 dari 84 hari terakhir |
 | 26 Des 2026 | Alert memakai `failure() \|\| cancelled()` | Diuji di run nyata ([51946051069](https://github.com/hafidznrg/PIHPS/actions/runs/51946051069)): saat timeout langkah `if: failure()` dilewati, yang baru terkirim |
+| 26 Des 2026 | Run sore hari Minggu mengambil 31 hari, bukan run tambahan | ≤ 31 hari tetap satu request per wilayah, jadi beban ke server BI sama; celah > 7 hari (kasus pasar modern sejak 16 Des) punya ±4 kesempatan ditambal |
+| 26 Des 2026 | Extract menunggu server (5, 15, 30 menit) sebelum menyerah; HTTP 3xx dan halaman HTML ikut dicoba ulang | 9–11 Des server membalas 503 dan memutus koneksi, tiga run menyerah dalam 1–3 menit. Total request saat server mati tetap kecil (±160 dalam ±1 jam) |
+| 26 Des 2026 | Manifest sementara ditulis ke key yang sama lalu ditimpa manifest akhir; `transform` juga berjalan setelah run yang dibatalkan/timeout | File mentah tidak pernah ditimpa; hanya manifest milik run itu sendiri. Tanpa ini semua hasil run yang timeout terbuang |
+| 26 Des 2026 | Deploy situs hanya ditahan kontrak data, build, dan `@smoke`; e2e lain jadi alert | Satu tes tampilan menahan semua pembaruan selama 23–26 Des. Perubahan kode tetap wajib lolos semua e2e di CI |
