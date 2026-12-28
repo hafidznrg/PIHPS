@@ -1,22 +1,123 @@
 ---
 import Base from "../../layouts/Base.astro";
-import HargaWilayah from "../../components/HargaWilayah.astro";
-import { getMeta } from "../../lib/data";
+import { kelompokkan, pembuka } from "../../lib/banding";
+import { getMeta, getWilayah, komoditasMap } from "../../lib/data";
+import { persen, tanggalBiasa } from "../../lib/format";
+import { daftarBahan } from "../../lib/muat";
+import { namaBahan, namaWilayah, satuanPanjang } from "../../lib/nama";
+import { rentangPersen } from "../../lib/skala";
+import { baris, daftar, garisTitik, pemilih } from "../../lib/tampil/komponen";
+import { bahanHref, href, wilayahHref } from "../../lib/url";
+import type { Terkini } from "../../lib/types";
 
 export function getStaticPaths() {
   return getMeta()
     .wilayah.filter((w) => w.kode !== "nasional")
-    .map((w) => ({ params: { kode: w.kode }, props: { nama: w.nama, provinsi: w.nama_provinsi, level: w.level } }));
+    .map((w) => ({ params: { kode: w.kode } }));
 }
 const { kode } = Astro.params;
-const { nama, provinsi, level } = Astro.props;
-const lokasi = level === "kabkota" && provinsi ? `${nama}, ${provinsi}` : nama;
+const meta = getMeta();
+const map = komoditasMap(meta);
+const doc = getWilayah(kode);
+const w = doc.wilayah;
+const nama = namaWilayah(w.nama);
+const provinsi = w.level === "kabkota" && w.nama_provinsi ? namaWilayah(w.nama_provinsi) : null;
+const lokasi = provinsi ? `${nama}, ${provinsi}` : nama;
+
+// Pasar tradisional; kalau tidak ada, jenis pasar pertama yang tersedia (disebut namanya).
+const pasarList = [...doc.pasar].filter((p) => p.terkini.length).sort((a, b) => a.jenis_pasar_id - b.jenis_pasar_id);
+const pasar = pasarList.find((p) => p.jenis_pasar_id === 1) ?? pasarList[0];
+const pasarNama = meta.jenis_pasar.find((p) => p.id === pasar?.jenis_pasar_id)?.nama.toLowerCase() ?? "pasar";
+
+const bahan = daftarBahan();
+const perId = new Map(pasar?.terkini.map((t) => [t.komoditas_id as string, t]) ?? []);
+const rows = bahan.flatMap((k) => perId.get(k.id) ?? []);
+const k = kelompokkan(rows);
+const awal = pembuka(k);
+const kosong = bahan.filter((b) => !perId.has(b.id));
+const nm = (id: string) => namaBahan(map.get(id as Terkini["komoditas_id"])?.nama ?? id);
+const terbaru = rows.filter((t) => t.is_aktif).reduce((m, t) => (t.tanggal > m ? t.tanggal : m), "");
+const tglAcuan = terbaru && terbaru < meta.tanggal_acuan ? terbaru : meta.tanggal_acuan;
+const terakhir = rows.reduce((m, t) => (t.tanggal > m ? t.tanggal : m), "");
+
+const dibanding = [...k.murah, ...k.mahal, ...k.sama];
+const pct = dibanding.map((t) => t.selisih_pct_nasional!);
+const rentang = rentangPersen(pct);
+const ujung = [...dibanding].sort((a, b) => a.selisih_pct_nasional! - b.selisih_pct_nasional!);
+const ketUjung = (t: Terkini) => [
+  nm(t.komoditas_id),
+  `${persen(Math.abs(t.selisih_pct_nasional!), { tanda: false })} ${t.selisih_pct_nasional! < 0 ? "di bawah" : "di atas"}`,
+];
+const titik =
+  ujung.length > 1
+    ? garisTitik(
+        dibanding.map((t, i) => ({ nama: `${nm(t.komoditas_id)} ${persen(t.selisih_pct_nasional)}`, p: pct[i]! })),
+        rentang,
+        {
+          nasional: "Nasional",
+          kiri: ketUjung(ujung[0]!),
+          kanan: ketUjung(ujung.at(-1)!),
+          label: `Selisih ${dibanding.length} bahan terhadap rata-rata nasional.`,
+        },
+      )
+    : null;
+
+const br = (t: Terkini, kanan?: string) =>
+  baris({
+    nama: nm(t.komoditas_id),
+    href: bahanHref(t.komoditas_id),
+    harga: t.harga,
+    tanggal: t.tanggal !== tglAcuan ? t.tanggal : null,
+    acuan: tglAcuan,
+    kanan,
+  });
+const selisih = (t: Terkini) => persen(Math.abs(t.selisih_pct_nasional!), { tanda: false });
+const kelompok = [
+  { judul: "Lebih murah dari nasional", rows: k.murah.map((t) => br(t, selisih(t))) },
+  { judul: "Lebih mahal dari nasional", rows: k.mahal.map((t) => br(t, selisih(t))) },
+  { judul: "Sama dengan nasional", rows: k.sama.map((t) => br(t, selisih(t))) },
+  { judul: "Belum bisa dibandingkan", rows: k.tanpa.map((t) => br(t)) },
+  { judul: "Harga lama", rows: k.lama.map((t) => br(t)) },
+].filter((x) => x.rows.length);
+const satuanSet = new Set(rows.map((t) => satuanPanjang(map.get(t.komoditas_id)?.satuan)));
 ---
 
 <Base
   title={`Harga pangan di ${lokasi}`}
-  description={`Harga beras, cabai, bawang, daging, telur, minyak goreng, dan gula hari ini di ${lokasi}, dibanding minggu lalu dan rata-rata nasional. Data PIHPS Bank Indonesia.`}
-  aktif="wilayah"
+  description={`Harga beras, cabai, bawang, daging, telur, minyak goreng, dan gula di ${lokasi}, dibanding rata-rata nasional. Data PIHPS Bank Indonesia.`}
+  pilihan={kode}
+  tanah
 >
-  <HargaWilayah kode={kode} />
+  <div class="isi">
+    <Fragment set:html={pemilih(nama, "wilayah", href("wilayah/")).value} />
+    {provinsi && (
+      <p class="lembut"><a class="taut sentuh" href={wilayahHref(w.kode_provinsi!)}>{provinsi}</a></p>
+    )}
+    {awal ? (
+      <div class="puncak wilayah-puncak">
+        <strong class="angka raksasa" style="--em:1.2">{awal.angka}</strong>
+        <p class="ubah">{awal.kalimat}</p>
+      </div>
+    ) : (
+      <p class="pernyataan kecil">
+        {terakhir ? `Belum ada harga baru di sini. Data terakhir ${tanggalBiasa(terakhir)}.` : "Belum ada data harga untuk wilayah ini."}
+      </p>
+    )}
+    {titik && <Fragment set:html={titik.value} />}
+  </div>
+  <div class="tanah lebar-atas">
+    <div class="isi">
+      {pasar && pasar.jenis_pasar_id !== 1 && (
+        <p class="pengantar">Belum ada data pasar tradisional di sini. Yang tampil: {pasarNama}.</p>
+      )}
+      {kelompok.map((x) => (
+        <section class="kelompok">
+          <h2>{x.judul}</h2>
+          <Fragment set:html={daftar(x.rows).value} />
+        </section>
+      ))}
+      {kosong.length > 0 && <p class="lembut catatan">Belum ada data: {kosong.map((b) => namaBahan(b.nama).replace(/^./, (c) => c.toLowerCase())).join(", ")}.</p>}
+      {rows.length > 0 && <p class="lembut catatan">Harga per {satuanSet.size === 1 ? [...satuanSet][0] : "satuan"} di {pasarNama}.</p>}
+    </div>
+  </div>
 </Base>

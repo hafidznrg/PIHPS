@@ -1,29 +1,28 @@
 ---
 import "../styles/global.css";
 import { getMeta } from "../lib/data";
-import { tanggalPanjang, tanggalPendek } from "../lib/format";
-import { href } from "../lib/url";
-// Font utama dipreload supaya teks tidak "melompat" saat font datang (URL = aset yang sama
-// dengan yang dirujuk CSS @font-face, karena Vite meng-hash file yang sama).
-import fontJudul from "@fontsource-variable/newsreader/files/newsreader-latin-wght-normal.woff2?url";
-import fontTeks from "@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2?url";
-import fontAngka from "@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2?url";
+import { tanggalBiasa, tanggalPanjang } from "../lib/format";
+import { BASE, href } from "../lib/url";
+// Font dipreload supaya teks tidak "melompat" saat font datang (URL = aset yang sama dengan
+// yang dirujuk CSS @font-face, karena Vite meng-hash file yang sama).
+import font from "@fontsource-variable/host-grotesk/files/host-grotesk-latin-wght-normal.woff2?url";
 
 interface Props {
   title: string;
   description: string;
-  aktif?: "beranda" | "peta" | "komoditas" | "jelajahi" | "tentang" | "wilayah";
+  aktif?: "harga" | "peta" | undefined;
+  /** id bahan/kode wilayah halaman ini, ditandai di pencarian. */
+  pilihan?: string | undefined;
+  /** Footer menyambung bidang merah di akhir halaman. */
+  tanah?: boolean;
 }
-const { title, description, aktif } = Astro.props;
+const { title, description, aktif, pilihan, tanah = false } = Astro.props;
 const meta = getMeta();
 const fullTitle = title === "Harga Pangan Hari Ini" ? `${title} · Data PIHPS` : `${title} · Harga Pangan`;
 const canonical = new URL(Astro.url.pathname, Astro.site);
-const nav: { id: string; label: string; href: string; pre?: string; post?: string }[] = [
-  { id: "beranda", label: "Hari Ini", pre: "Harga\u00a0", href: href() },
+const nav = [
+  { id: "harga", label: "Harga", href: href() },
   { id: "peta", label: "Peta", href: href("peta/") },
-  { id: "komoditas", label: "Komoditas", href: href("komoditas/") },
-  { id: "jelajahi", label: "Jelajahi", post: "\u00a0Data", href: href("jelajahi/") },
-  { id: "tentang", label: "Tentang", href: href("tentang/") },
 ];
 ---
 
@@ -35,36 +34,33 @@ const nav: { id: string; label: string; href: string; pre?: string; post?: strin
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
-    <link rel="preload" href={fontJudul} as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href={fontTeks} as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href={fontAngka} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={font} as="font" type="font/woff2" crossorigin />
     <link rel="icon" href={href("favicon.svg")} type="image/svg+xml" />
-    <meta name="theme-color" content="#f3efe6" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#15140f" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#F5F1EA" />
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="id_ID" />
     <meta property="og:url" content={canonical} />
-    <slot name="head" />
   </head>
-  <body>
+  <body data-base={BASE} data-aktif={pilihan}>
     <a class="lewati" href="#isi">Lewati ke konten</a>
-    <header class="kepala">
-      <div class="wadah kepala__isi">
-        <a class="merek" href={href()}>Harga <em>Pangan</em></a>
-        <p class="kepala__tanggal">Data per <time datetime={meta.tanggal_acuan}>{tanggalPendek(meta.tanggal_acuan)}</time></p>
-        <nav class="nav" aria-label="Navigasi utama">
-          {nav.map((n) => (
-            <a href={n.href} aria-current={aktif === n.id ? "page" : undefined}>{n.pre && <span class="nav__panjang">{n.pre}</span>}{n.label}{n.post && <span class="nav__panjang">{n.post}</span>}</a>
-          ))}
-        </nav>
-      </div>
+    <header class="isi kepala">
+      <a class="nama" href={href()}>Harga Pangan</a>
+      <a class="cr" href={href("komoditas/")} data-cari="semua" aria-label="Cari bahan atau wilayah" aria-haspopup="dialog">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="7.5" cy="7.5" r="6"></circle><path d="M12 12l5 5"></path></svg>
+        <span>Cari</span>
+      </a>
+      <nav aria-label="Navigasi utama">
+        {nav.map((n) => (
+          <a href={n.href} class={aktif === n.id ? "on" : undefined} aria-current={aktif === n.id ? "page" : undefined}>{n.label}</a>
+        ))}
+      </nav>
     </header>
     {/* Halaman statis tidak tahu dirinya basi: dibandingkan dengan jam pembaca. Pipeline jalan
         setiap hari, jadi > 48 jam berarti pembaruan tertahan. */}
     <p class="basi" id="spanduk-basi" role="status" data-dibuat={meta.dibuat_pada} hidden>
-      <span class="wadah">
+      <span class="isi">
         Situs ini belum diperbarui sejak {tanggalPanjang(meta.dibuat_pada.slice(0, 10))}. Harga terbaru mungkin sudah berbeda.
       </span>
     </p>
@@ -74,21 +70,35 @@ const nav: { id: string; label: string; href: string; pre?: string; post?: strin
         el.hidden = !(Date.now() - Date.parse(el.dataset.dibuat) > 48 * 3600 * 1000);
       }
     </script>
-    <main id="isi" class="wadah">
+    <main id="isi">
       <slot />
     </main>
-    <footer class="kaki">
-      <div class="wadah kaki__isi">
-        <p class="kaki__merek">Harga <em>Pangan</em></p>
+    <div class={tanah ? "tanah" : undefined}>
+      <footer class="isi kaki">
         <p>
-          Sumber data: <a href={meta.sumber.url} rel="noopener">{meta.sumber.nama}</a>. Diolah ulang secara otomatis setiap hari
-          kerja; situs ini tidak berafiliasi dengan Bank Indonesia.
+          Sumber: <a href={meta.sumber.url} rel="noopener">{meta.sumber.nama}</a>. Harga per {tanggalBiasa(meta.tanggal_acuan)}. Situs ini
+          tidak berafiliasi dengan Bank Indonesia.
         </p>
-        <p>
-          Data harga per {tanggalPanjang(meta.tanggal_acuan)}. <a href={href("tentang/")}>Cara data diolah</a> ·{" "}
-          <a href="https://github.com/hafidznrg/PIHPS" rel="noopener">Kode sumber</a>
-        </p>
+        <a href={href("jelajahi/")}>Jelajahi data</a>
+        <a href={href("tentang/")}>Tentang</a>
+        <a href="https://github.com/hafidznrg/PIHPS" rel="noopener">Kode sumber</a>
+      </footer>
+    </div>
+    <dialog id="pencari" aria-label="Cari">
+      <div class="cari">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="7.5" cy="7.5" r="6"></circle><path d="M12 12l5 5"></path></svg>
+        <input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        <button type="button" aria-label="Tutup">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 3l12 12M15 3L3 15"></path></svg>
+        </button>
       </div>
-    </footer>
+      <div class="temu" aria-live="polite"></div>
+    </dialog>
+    <script>
+      import { pasangBaca } from "../lib/klien/baca";
+      import { pasangCari } from "../lib/klien/cari";
+      pasangCari();
+      pasangBaca();
+    </script>
   </body>
 </html>

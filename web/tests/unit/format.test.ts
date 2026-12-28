@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { bulanPendek, persen, rupiah, selisihHari, tanggalPanjang, tanggalPendek } from "../../src/lib/format";
+import { bulanPendek, geserHari, persen, rupiah, selisihHari, tanggalBiasa, tanggalPanjang, tanggalPendek, tanggalTipis } from "../../src/lib/format";
+import { namaBahan, namaWilayah, satuanPanjang } from "../../src/lib/nama";
 import { escape, html, raw } from "../../src/lib/html";
 
 describe("format", () => {
@@ -32,5 +33,24 @@ describe("html", () => {
     expect(html`<ul>${[raw("<li>a</li>"), raw("<li>b</li>")]}</ul>`.value).toBe("<ul><li>a</li><li>b</li></ul>");
     expect(html`${null}${false}${0}`.value).toBe("0");
     expect(escape("a&b'")).toBe("a&amp;b&#39;");
+  });
+});
+
+describe("tanggal pendek & nama", () => {
+  it("format ringkas dan geser hari", () => {
+    expect(tanggalTipis("2026-12-22")).toBe("22 Des");
+    expect(tanggalBiasa("2026-12-22")).toBe("22 Desember 2026");
+    expect(geserHari("2026-01-01", -1)).toBe("2025-12-31");
+  });
+  it("nama bahan diringkas tanpa mengubah angka Romawi", () => {
+    expect(namaBahan("Beras Kualitas Medium II")).toBe("Beras medium II");
+    expect(namaBahan("Daging Sapi Kualitas 1")).toBe("Daging sapi 1");
+    expect(namaBahan("Minyak Goreng Kemasan Bermerk 2")).toBe("Minyak kemasan 2");
+    expect(namaBahan("Gula Pasir Lokal")).toBe("Gula lokal");
+    expect(namaBahan("Telur Ayam Ras Segar")).toBe("Telur ayam");
+    expect(namaWilayah("Kepulauan Bangka Belitung")).toBe("Bangka Belitung");
+    expect(satuanPanjang("kg")).toBe("kilogram");
+    expect(satuanPanjang("butir")).toBe("butir");
+    expect(satuanPanjang(null)).toBe("satuan");
   });
 });

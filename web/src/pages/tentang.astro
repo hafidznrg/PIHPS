@@ -1,82 +1,80 @@
 ---
 import Base from "../layouts/Base.astro";
 import { getMeta } from "../lib/data";
-import { angka, tanggalPanjang, tanggalPendek } from "../lib/format";
+import { angka, tanggalBiasa } from "../lib/format";
 import { href } from "../lib/url";
 
 const meta = getMeta();
 const s = meta.statistik;
 const nProv = meta.wilayah.filter((w) => w.level === "provinsi").length;
 const nKab = meta.wilayah.filter((w) => w.level === "kabkota").length;
-const tahap = [
-  { judul: "Ambil", isi: "Setiap hari, robot mengambil harga 7 hari terakhir dari PIHPS: pukul 10.23 WIB untuk nasional dan provinsi, pukul 15.23 WIB untuk semua wilayah sampai kabupaten/kota, di 4 jenis pasar." },
-  { judul: "Simpan apa adanya", isi: "Respons asli disimpan tanpa diubah (raw) beserta catatan setiap permintaan, sehingga semua angka bisa ditelusuri ke sumbernya." },
-  { judul: "Bersihkan & uji", isi: "Data diubah ke tabel rapi, revisi dari BI diambil yang terbaru, lalu diuji otomatis: tidak ada duplikat, semua harga terbaca, semua wilayah dan komoditas dikenali." },
-  { judul: "Sajikan", isi: "Ringkasan kecil siap tampil dibuat untuk situs ini, dicek bentuk dan ukurannya, lalu situs dibangun ulang." },
-];
+const nBahan = meta.komoditas.filter((k) => k.level === 2).length;
 ---
 
-<Base title="Tentang data" description="Dari mana data harga pangan di situs ini berasal, bagaimana diolah, dan apa keterbatasannya." aktif="tentang">
-  <section class="hero">
-    <p class="kicker">Metodologi</p>
-    <h1>Tentang data</h1>
-    <p class="hero__ket">Situs ini menampilkan ulang data harga pangan strategis agar mudah dibaca dari ponsel.</p>
-  </section>
-
-  <div class="prosa bagian">
-    <h2>Sumber</h2>
-    <p>
-      Semua harga berasal dari <a href={meta.sumber.url} rel="noopener">{meta.sumber.nama}</a> (Pusat Informasi Harga Pangan Strategis).
-      Situs ini dibuat sebagai proyek portofolio rekayasa data dan <strong>tidak berafiliasi dengan Bank Indonesia</strong>. Untuk keperluan resmi,
-      rujuk situs PIHPS langsung.
-    </p>
-    <ul>
-      <li>{meta.komoditas.filter((k) => k.level === 2).length} komoditas dalam {meta.kategori.length} kelompok (beras, daging, telur, bawang, cabai, minyak goreng, gula).</li>
-      <li>4 jenis pasar: pasar tradisional, pasar modern (supermarket), pedagang besar (grosir), dan produsen.</li>
-      <li>Nasional, {nProv} provinsi, dan {nKab} kabupaten/kota.</li>
-      <li>{angka(s.sel_harga)} data harga harian, {tanggalPendek(s.tanggal_awal)} sampai {tanggalPendek(s.tanggal_akhir)}.</li>
-    </ul>
-
-    <h2>Cara membaca</h2>
-    <ul>
-      <li>Harga adalah <strong>rata-rata</strong> dari pasar-pasar yang dipantau di wilayah itu, dalam rupiah per kilogram, bukan harga satu pedagang.</li>
-      <li>"Naik/turun dari minggu lalu" membandingkan harga terbaru dengan harga pada hari pasar terakhir yang berjarak setidaknya 7 hari. Perubahan di bawah 0,5% ditulis "stabil".</li>
-      <li>PIHPS terbit setiap Senin–Jumat, termasuk hari libur nasional, dan tidak terbit di akhir pekan.</li>
-      <li>Kartu yang tampak pudar berarti datanya sudah lebih dari 2 minggu tidak diperbarui di sumber.</li>
-    </ul>
-
-    <h2 id="metode">Cara data diolah</h2>
-    <ol class="batang-daftar" style="counter-reset: none">
-      {tahap.map((t, i) => (
-        <li class="panel">
-          <strong>{i + 1}. {t.judul}.</strong> {t.isi}
-        </li>
-      ))}
-    </ol>
-    <p>
-      Nilai yang hampir pasti salah ketik di sumber — misalnya kelebihan atau kekurangan satu angka nol — ditandai otomatis bila menyimpang lebih dari
-      3 kali lipat dari median harga 11 hari pasar di sekitarnya, atau di luar Rp500–Rp1.000.000 per kg, lalu tidak ditampilkan di grafik dan kartu. Rata-rata
-      kategori, provinsi, atau nasional yang ikut bergeser karena nilai itu juga tidak ditampilkan. Lonjakan yang baru terjadi tetap tampil bila harganya
-      masih wajar dibanding harga nasional. Saat ini ada {angka(s.sel_outlier)} nilai
-      seperti itu. Harga yang lebih tua dari harga lain di halaman yang sama diberi tanggalnya. Data aslinya tetap disimpan dan bisa diperiksa di halaman <a href={href("jelajahi/")}>Jelajahi Data</a>.
-    </p>
-    <p>
-      Angka nasional adalah rata-rata provinsi yang sudah melapor. Bila pada suatu tanggal baru sebagian provinsi punya data — biasanya hari
-      libur — tanggal itu tidak dipakai untuk angka nasional, supaya perubahan harga tidak tercampur dengan perubahan daftar provinsinya.
-    </p>
-
-    <h2>Keterbatasan</h2>
-    <ul>
-      <li>Daftar wilayah mengikuti PIHPS: 34 provinsi (sebelum pemekaran Papua 2022). Beberapa "kota" di PIHPS sebenarnya kota pasar, ibu kota kabupaten.</li>
-      <li>Data kabupaten/kota baru dikumpulkan harian sejak November 2026; riwayat panjangnya menyusul.</li>
-      <li>Tidak semua komoditas tersedia di setiap jenis pasar dan wilayah, terutama di tingkat produsen.</li>
-      <li>Harga Eceran Tertinggi (HET) belum ditampilkan.</li>
-    </ul>
-
-    <h2>Terbuka</h2>
-    <p>
-      Seluruh kode — pengambil data, model transformasi, uji kualitas data, dan situs ini — ada di
-      <a href="https://github.com/hafidznrg/PIHPS" rel="noopener">GitHub</a>. Data diproses terakhir {tanggalPanjang(meta.dibuat_pada.slice(0, 10))}.
-    </p>
+<Base title="Tentang data" description="Dari mana data harga pangan di situs ini berasal, bagaimana diolah, dan apa keterbatasannya.">
+  <div class="isi">
+    <h1 class="pernyataan">Harga bahan pokok di seluruh Indonesia, dibuat mudah dibaca.</h1>
+    <div class="tanya-daftar">
+      <section class="tanya">
+        <h2>Dari mana datanya</h2>
+        <div>
+          <p>
+            Semua harga berasal dari <a class="taut" href={meta.sumber.url} rel="noopener">PIHPS Nasional</a>, Pusat Informasi Harga Pangan
+            Strategis milik Bank Indonesia.
+          </p>
+          <p>
+            {nBahan} bahan dalam {meta.kategori.length} kelompok, 4 jenis pasar, nasional, {nProv} provinsi, dan {nKab} kabupaten/kota.{" "}
+            {angka(s.sel_harga)} data harga harian, {tanggalBiasa(s.tanggal_awal)} sampai {tanggalBiasa(s.tanggal_akhir)}.
+          </p>
+        </div>
+      </section>
+      <section class="tanya">
+        <h2>Kapan diperbarui</h2>
+        <div>
+          <p>Data diambil dari PIHPS setiap hari. PIHPS menerbitkan harga Senin sampai Jumat, jadi akhir pekan memakai harga terakhir.</p>
+          <p>Terakhir diproses {tanggalBiasa(meta.dibuat_pada.slice(0, 10))}.</p>
+        </div>
+      </section>
+      <section class="tanya">
+        <h2>Apa arti harganya</h2>
+        <div>
+          <p>Setiap angka adalah rata-rata dari pasar yang dipantau, dalam rupiah per kilogram. Harga di pedagang langganan Anda bisa lebih murah atau lebih mahal.</p>
+          <p>Kalau harga suatu daerah lebih lama atau lebih baru dari yang lain, tanggalnya ditulis di sebelahnya. Kalau belum ada, kami tulis belum ada data.</p>
+          <p>"Dari minggu lalu" membandingkan harga terbaru dengan harga pada hari pasar terakhir yang berjarak setidaknya 7 hari.</p>
+        </div>
+      </section>
+      <section class="tanya" id="metode">
+        <h2>Cara data diolah</h2>
+        <div>
+          <p>
+            Respons PIHPS disimpan apa adanya, lalu dirapikan, diambil revisi terbarunya, diuji otomatis, dan diringkas untuk situs ini.
+          </p>
+          <p>
+            Nilai yang hampir pasti salah ketik di sumber (menyimpang lebih dari 3 kali lipat dari median 11 hari pasar di sekitarnya, atau di
+            luar Rp500 sampai Rp1.000.000 per kg) tidak ditampilkan, begitu juga rata-rata yang ikut bergeser karenanya. Saat ini ada{" "}
+            {angka(s.sel_outlier)} nilai seperti itu. Data aslinya tetap bisa diperiksa di <a class="taut" href={href("jelajahi/")}>Jelajahi data</a>.
+          </p>
+          <p>
+            Angka nasional adalah rata-rata provinsi yang sudah melapor. Bila pada suatu tanggal baru sebagian provinsi punya data, biasanya
+            hari libur, tanggal itu tidak dipakai untuk angka nasional.
+          </p>
+        </div>
+      </section>
+      <section class="tanya">
+        <h2>Apa batasnya</h2>
+        <div>
+          <p>Daftar wilayah mengikuti PIHPS: 34 provinsi, sebelum pemekaran Papua 2022. Beberapa "kota" di PIHPS sebenarnya kota pasar, ibu kota kabupaten.</p>
+          <p>Data kabupaten/kota baru dikumpulkan harian sejak November 2026. Tidak semua bahan tersedia di setiap jenis pasar dan wilayah, terutama di produsen.</p>
+          <p>Harga Eceran Tertinggi (HET) belum lengkap ditampilkan.</p>
+        </div>
+      </section>
+      <section class="tanya">
+        <h2>Siapa yang membuat</h2>
+        <div>
+          <p>Situs ini proyek pribadi dan tidak berafiliasi dengan Bank Indonesia. Untuk keperluan resmi, gunakan situs PIHPS.</p>
+          <p><a class="taut sentuh" href="https://github.com/hafidznrg/PIHPS" rel="noopener">Kode sumbernya terbuka</a></p>
+        </div>
+      </section>
+    </div>
   </div>
 </Base>

@@ -55,3 +55,23 @@ export function selisihHari(a: string, b: string): number {
 export function satuan(s: string | null | undefined): string {
   return s ? `/${s}` : "";
 }
+
+const tipisFmt = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", timeZone: "UTC" });
+const tanpaHariFmt = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+const bulanSajaFmt = new Intl.DateTimeFormat("id-ID", { month: "short", timeZone: "UTC" });
+
+/** "2026-12-22" -> "22 Des" */
+export const tanggalTipis = (iso: string): string => tipisFmt.format(utc(iso));
+/** "2026-12-22" -> "22 Desember 2026" */
+export const tanggalBiasa = (iso: string): string => tanpaHariFmt.format(utc(iso));
+/** "2026-12-22" -> "Des" */
+export const bulanSaja = (iso: string): string => bulanSajaFmt.format(utc(iso));
+
+/** Tanpa tahun bila setahun dengan `acuan`; harga tahun lama harus kelihatan tahunnya. */
+export const tanggalRingkas = (iso: string, acuan: string): string =>
+  iso.slice(0, 4) === acuan.slice(0, 4) ? tanggalTipis(iso) : tanggalPendek(iso);
+
+/** Tanggal ISO digeser `n` hari. */
+export function geserHari(iso: string, n: number): string {
+  return new Date(utc(iso).getTime() + n * 86_400_000).toISOString().slice(0, 10);
+}
