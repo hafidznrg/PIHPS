@@ -50,7 +50,7 @@ gratis. Atribusi data selalu ke "PIHPS Nasional – Bank Indonesia".
 - `src/pihps/probe.py`, `src/pihps/extract.py` — entry point
 - `src/pihps/transform.py`, `src/pihps/freshness.py` — transformasi (dbt) & freshness check
 - `src/pihps/serving.py` + `src/pihps/serving_schemas/` — serving layer JSON berkontrak untuk web
-- `transform/` — proyek dbt-duckdb (staging, marts, serving, tes); `web/` — situs Astro + ECharts
+- `transform/` — proyek dbt-duckdb (staging, marts, serving, tes); `web/` — situs Astro
 - `docs/PLAN.md` — rencana hidup; perbarui saat status atau keputusan berubah
 - `docs/api-notes.md`, `docs/raw-layout.md` — referensi teknis
 

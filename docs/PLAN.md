@@ -1,6 +1,6 @@
 # Rencana Project PIHPS Harga Pangan
 
-_Dokumen hidup. Terakhir diperbarui: 26 Des 2026 (cakupan provinsi angka nasional, pemicu transform dari kode). Perbarui bagian **Status** dan **Log keputusan**
+_Dokumen hidup. Terakhir diperbarui: 28 Des 2026 (desain ulang situs "Simpel"). Perbarui bagian **Status** dan **Log keputusan**
 setiap kali fase selesai atau keputusan berubah._
 
 ## Ringkasan
@@ -24,7 +24,7 @@ mudah dipahami masyarakat awam.
 | F1 Ingestion harian | Extractor raw + manifest, cron 10.23 WIB (ringan) + 15.23 WIB (penuh), ambil ulang 7 hari | Selesai 1 Nov (PR #1). Run e2e lolos: 685/685 request, 17 menit, 686 objek di R2, Telegram terkirim. Cron harian terbukti jalan: run terjadwal pertama 2 Nov ([run 41492692040](https://github.com/hafidznrg/PIHPS/actions/runs/41492692040)) lolos 685/685 request, 13.026 record, Telegram terkirim, lalu `transform` → `web` otomatis hijau — tetapi terpicu 17.36 UTC, ±9,5 jam setelah jadwal 08.00 UTC; sejak 3 Nov dua jadwal (lihat Log keputusan) |
 | F2 Transformasi | dbt-duckdb: staging, marts, tes kualitas data | Selesai 2 Nov (PR #3). Data penuh: 8,74 juta baris staging 2017-06-01 → 2026-10-30, 203 wilayah; dbt 130 detik; 196 sel outlier ditandai; Parquet + 239 file serving di R2; Telegram terkirim |
 | F3 Alert & backfill | Kegagalan senyap, freshness check, backfill bertahap sejak 2017-06-01 | Selesai 2 Nov untuk nasional + provinsi: backfill 40/40 job, 15.940 request, 0 gagal, 403.985 record, 8,2 jam ([run 41371527499](https://github.com/hafidznrg/PIHPS/actions/runs/41371527499)); workflow `freshness` harian (PR #3). Backfill kab/kota selesai 4 Nov 05.27 UTC ([run 41599876428](https://github.com/hafidznrg/PIHPS/actions/runs/41599876428)): 40/40 job jalan, 47.358 request, 2 gagal (produsen 2017), 7.366 kosong, 883.179 record, 460,5 MB mentah, 21,3 jam, daftar kab/kota kondisi sekarang. Transform sesudahnya OOM (12,4/12,4 GiB) sampai diperbaiki 5 Nov (lihat Log keputusan); run uji dari branch ([run 41944489711](https://github.com/hafidznrg/PIHPS/actions/runs/41944489711)) lolos: 27,8 juta baris staging, 205 wilayah, dbt 243 detik |
-| F4 Web visualisasi | Harga hari ini, peta provinsi, tren, perbandingan HET | Selesai 2 Nov (PR #3): tayang di <https://hafidznrg.github.io/PIHPS/>; deploy pertama dari `main` sukses (240 halaman, kontrak & 14 e2e data nyata lolos). 3 Nov: perbaikan kecepatan, beranda berhierarki insight, dan peta SVG tanpa distorsi (PR branch `claude/magical-wright-nuumv7`). Berikutnya: HET (menunggu sumber nilai) |
+| F4 Web visualisasi | Harga hari ini, peta provinsi, tren, perbandingan HET | Selesai 2 Nov (PR #3): tayang di <https://hafidznrg.github.io/PIHPS/>; deploy pertama dari `main` sukses (240 halaman, kontrak & 14 e2e data nyata lolos). 3 Nov: perbaikan kecepatan, beranda berhierarki insight, dan peta SVG tanpa distorsi (PR branch `claude/magical-wright-nuumv7`). Berikutnya: HET (menunggu sumber nilai). 28 Des: desain ulang "Simpel" (branch `claude/web-simpel`, belum di-deploy) |
 | F5 Analisis & publikasi | Volatilitas, disparitas, musiman, margin rantai pasok; README akhir | Belum |
 
 Kondisi operasional per 5 Nov 2026: PR #8 (perbaikan memori transform) di-merge; rantai pulih.
@@ -179,24 +179,21 @@ kasus GitHub menonaktifkan cron setelah 60 hari tanpa aktivitas repo.
 
 ## Web (F4)
 
-- **Stack**: Astro (situs statis) + ECharts. Data halaman = JSON serving yang dibuat dbt saat
+- **Stack**: Astro (situs statis), grafik SVG/HTML buatan sendiri (tanpa pustaka grafik). Data halaman = JSON serving yang dibuat dbt saat
   transform, disalin ke situs saat build; tidak ada server atau API.
 - **Serving layer = kontrak data**: model `srv_*` (logika & tes di dbt) → `pihps.serving` menulis
   JSON dengan nama file tetap, divalidasi JSON Schema dan batas ukuran per file. Web hanya
   bergantung pada kontrak ini, bukan pada tabel marts.
 - **Outlier**: `fct_harga_harian.is_outlier` menandai salah input (median bergulir per seri);
   marts tetap setia ke sumber, serving memakai sel bersih.
-- **Halaman**: Beranda (harga hari ini nasional, naik/turun), Wilayah (provinsi & kab/kota),
-  Peta provinsi, Komoditas (tren sejak 2017 + rantai pasok produsen → pedagang besar → eceran),
-  Jelajahi (DuckDB-WASM membaca Parquet marts dari origin yang sama), Tentang data.
-- **Kinerja**: peta provinsi = SVG yang diproyeksikan & disederhanakan saat build
-  (`web/src/lib/geo.ts`), bukan ECharts + GeoJSON di peramban; keempat jenis pasar dirender
-  saat build; grafik memakai file *view* build-time (`/data/view/wilayah/<kode>/{harian,bulanan}.json`)
-  yang diturunkan dari kontrak serving, jadi kontrak & pipeline tidak berubah. ECharts hanya
-  dimuat saat grafik hampir terlihat.
-- **Beranda**: hierarki fokus = (1) judul insight perubahan mingguan terbesar + hitungan
-  naik/turun/stabil, (2) kartu sorotan, (3) papan semua komoditas, lalu grafik & catatan.
-- **Peta**: warna diverging terhadap rata-rata nasional, 5 kelas berambang tetap (±5%, ±15%).
+- **Halaman**: Harga (`/`: angka besar, grafik setahun, semua bahan), rincian bahan (jenis pasar,
+  rentang waktu, rantai pasok, provinsi), Peta provinsi, Wilayah (provinsi & kab/kota), Jelajahi
+  (DuckDB-WASM membaca Parquet marts dari origin yang sama), Tentang data. Pencarian satu dialog.
+- **Kinerja**: semua keadaan awal dirender saat build; pergantian bahan/jenis pasar memakai JSON
+  ringkas yang disisipkan di halaman. Peta = SVG yang diproyeksikan & disederhanakan saat build
+  (`web/src/lib/geo.ts`).
+- **Peta**: warna berjenjang terhadap rata-rata nasional, dipatok minimal ±15% di tiap sisi supaya
+  selisih kecil tidak tampak dramatis.
 - **Hosting**: GitHub Pages lewat Actions (repo publik, tanpa secret tambahan). Workflow `web`
   berjalan setelah `transform`.
 
@@ -278,3 +275,4 @@ kasus GitHub menonaktifkan cron setelah 60 hari tanpa aktivitas repo.
 | 26 Des 2026 | Outlier: di 5 hari publikasi terakhir seri, harga yang masih dalam 2× harga nasional tidak ditahan; rata-rata yang memuat salah input ikut ditandai bila bergeser ≥ 5%; kolom baru `alasan_outlier` | Diuji ke 27,4 juta baris 2017–2026: tanda keliru di hari pertama turun dari 2.831 ke 1.091 sel, 303 dari 305 salah input tetap tertangkap di hari pertama. 726 rata-rata tercemar kini tersaring (rata-rata provinsi yang memuat salah input bergeser median ±49%); 697 tanda lama tetap |
 | 26 Des 2026 | Harga berdesimal dibaca sebagai desimal dan dibulatkan; format yang ambigu menggagalkan transform | Dulu `16,450.50` terbaca 1.645.050. Belum pernah muncul di sumber |
 | 26 Des 2026 | Situs memberi tanggal pada harga yang lebih tua dari harga lain di halaman yang sama; pembandingnya paling jauh tanggal acuan | Harga sampai 14 hari lalu tampil seperti harga hari ini (banyak di pasar modern). Tanpa batas tanggal acuan, satu provinsi yang melapor lebih awal membuat hampir semua provinsi tampak tertinggal |
+| 28 Des 2026 | Desain ulang "Simpel": satu angka & satu grafik per layar, font Host Grotesk, ECharts diganti SVG buatan sendiri, hanya mode terang | Tampilan lama dinilai generik dan padat; ECharts ±600 KB untuk kebutuhan yang cukup dengan SVG; dua tema menggandakan warna yang harus diuji kontrasnya |
