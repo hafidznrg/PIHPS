@@ -1,10 +1,10 @@
 // Rincian bahan: angka, grafik, dan pembanding untuk satu jenis pasar.
-import { angka, tanggalBiasa, tanggalRingkas } from "../format";
+import { tanggalBiasa, tanggalRingkas } from "../format";
 import { html, type Raw } from "../html";
-import { kalimatCakupan, ubah, ubahPersen } from "../harga";
+import { kalimatCakupan, ubah } from "../harga";
 import { deret, type Bidang } from "../kurva";
 import type { CakupanNasional } from "../types";
-import { angkaBesar, perSatuan, sejak, ubahRupiah } from "./komponen";
+import { angkaBesar, pembanding, perSatuan, sejak, ubahRupiah } from "./komponen";
 import { kurva } from "./kurva";
 
 export interface PasarRincian {
@@ -50,17 +50,7 @@ export function rincian(d: DataRincian, p: PasarRincian, tahun: Rentang, nama: s
     satuan: d.satuan,
     akhir: tanggalRingkas(p.t, d.acuan),
   });
-  const banding = (
-    [
-      ["Minggu lalu", p.w],
-      ["Bulan lalu", p.b],
-      ["Setahun lalu", p.y],
-    ] as const
-  ).map(
-    ([n, h]) =>
-      html`<li><strong>${ubahPersen(ubah(p.h, h))}</strong><span class="lembut">${n}${h == null ? " belum ada data" : html` <span class="sr">Rp</span>${angka(h)}`}</span></li>`,
-  );
-  const bawah = html`<ul class="isi banding">${banding}</ul><div class="isi catatan lembut"><p>Grafik memakai rata-rata mingguan. Grafik tidak dimulai dari nol.${
+  const bawah = html`${pembanding(p.h, p.w, p.b, p.y)}<div class="isi catatan lembut"><p>Grafik memakai rata-rata mingguan. Grafik tidak dimulai dari nol.${
     seri.bolong ? " Minggu tanpa data disambung dengan garis." : ""
   }</p>${p.cakupan ? html`<p>${kalimatCakupan(p.cakupan)}</p>` : ""}</div>`;
   return { atas, grafik, bawah };

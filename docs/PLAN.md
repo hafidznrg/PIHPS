@@ -187,7 +187,7 @@ kasus GitHub menonaktifkan cron setelah 60 hari tanpa aktivitas repo.
 - **Outlier**: `fct_harga_harian.is_outlier` menandai salah input (median bergulir per seri);
   marts tetap setia ke sumber, serving memakai sel bersih.
 - **Halaman**: Harga (`/`: angka besar, grafik setahun, semua bahan), rincian bahan (jenis pasar,
-  rentang waktu, rantai pasok, provinsi), Peta provinsi, Wilayah (provinsi & kab/kota), Jelajahi
+  rentang waktu, rantai pasok, provinsi), Peta provinsi, Wilayah (provinsi & kab/kota, dengan tren per bahan), Jelajahi
   (DuckDB-WASM membaca Parquet marts dari origin yang sama), Tentang data. Pencarian satu dialog.
 - **Kinerja**: semua keadaan awal dirender saat build; pergantian bahan/jenis pasar memakai JSON
   ringkas yang disisipkan di halaman. Peta = SVG yang diproyeksikan & disederhanakan saat build
@@ -276,3 +276,4 @@ kasus GitHub menonaktifkan cron setelah 60 hari tanpa aktivitas repo.
 | 26 Des 2026 | Harga berdesimal dibaca sebagai desimal dan dibulatkan; format yang ambigu menggagalkan transform | Dulu `16,450.50` terbaca 1.645.050. Belum pernah muncul di sumber |
 | 26 Des 2026 | Situs memberi tanggal pada harga yang lebih tua dari harga lain di halaman yang sama; pembandingnya paling jauh tanggal acuan | Harga sampai 14 hari lalu tampil seperti harga hari ini (banyak di pasar modern). Tanpa batas tanggal acuan, satu provinsi yang melapor lebih awal membuat hampir semua provinsi tampak tertinggal |
 | 28 Des 2026 | Desain ulang "Simpel": satu angka & satu grafik per layar, font Host Grotesk, ECharts diganti SVG buatan sendiri, hanya mode terang | Tampilan lama dinilai generik dan padat; ECharts ±600 KB untuk kebutuhan yang cukup dengan SVG; dua tema menggandakan warna yang harus diuji kontrasnya |
+| 28 Des 2026 | Tren harga per bahan kembali ke halaman wilayah: 3 bulan (harian), 1 tahun dan seluruh riwayat (rata-rata bulanan) | Orang ingin tahu harga di daerahnya sendiri; serving wilayah hanya punya harga harian ±90 hari, jadi rentang panjang memakai rata-rata bulanan tanpa mengubah kontrak |

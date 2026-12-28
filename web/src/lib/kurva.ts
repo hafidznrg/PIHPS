@@ -17,21 +17,22 @@ export interface Deret {
 
 /**
  * Deret mingguan sampai harga terbaru. Minggu berjalan diganti harga hari itu. Untuk rentang
- * setahun, titik pertama = harga setahun lalu bila ada.
+ * setahun, titik pertama = harga setahun lalu bila ada. `jeda`: titik dalam sekian hari terakhir
+ * dibuang; `celah`: jarak hari antar-titik yang dianggap bolong (bawaan untuk data mingguan).
  */
 export function deret(
   minggu: string[],
   seri: (number | null)[],
-  o: { tanggal: string; kini: number; tahun: number | null; setahunLalu?: number | null },
+  o: { tanggal: string; kini: number; tahun: number | null; setahunLalu?: number | null; jeda?: number; celah?: number },
 ): Deret {
   const mulai = o.tahun ? -365 * o.tahun : -Infinity;
   const titik: Titik[] = [];
   minggu.forEach((m, i) => {
     const v = seri[i];
     const d = selisihHari(o.tanggal, m);
-    if (v != null && d > mulai && d < -6) titik.push({ d, v, tanggal: m });
+    if (v != null && d > mulai && d < -(o.jeda ?? 6)) titik.push({ d, v, tanggal: m });
   });
-  const bolong = titik.some((t, i) => i > 0 && t.d - titik[i - 1]!.d > 10);
+  const bolong = titik.some((t, i) => i > 0 && t.d - titik[i - 1]!.d > (o.celah ?? 10));
   if (o.tahun === 1 && o.setahunLalu != null) titik.unshift({ d: -365, v: o.setahunLalu, tanggal: tambah(o.tanggal, -365) });
   titik.push({ d: 0, v: o.kini, tanggal: o.tanggal });
   return { titik, bolong };
@@ -120,7 +121,7 @@ export interface Tanda {
   jarang: boolean;
 }
 
-/** Label sumbu waktu: per triwulan (≤ ±1 tahun) atau per tahun. */
+/** Label sumbu waktu: per bulan (tiga bulan), per triwulan (≤ ±1 tahun) atau per tahun. */
 export function sumbu(titik: Titik[], ujung: number): Tanda[] {
   const akhir = titik[titik.length - 1];
   if (!akhir) return [];
@@ -128,7 +129,13 @@ export function sumbu(titik: Titik[], ujung: number): Tanda[] {
   const x = (iso: string) => ((selisihHari(akhir.tanggal, iso) - x0) / -x0) * ujung;
   const th = Number(akhir.tanggal.slice(0, 4));
   const out: Tanda[] = [];
-  if (-x0 < 400) {
+  if (-x0 < 130) {
+    // Tiga bulan: label tiap awal bulan.
+    for (let i = 5; i >= 0; i--) {
+      const iso = new Date(Date.UTC(th, Number(akhir.tanggal.slice(5, 7)) - 1 - i, 1)).toISOString().slice(0, 10);
+      out.push({ x: x(iso), label: bulanSaja(iso), jarang: false });
+    }
+  } else if (-x0 < 400) {
     for (let y = th - 1; y <= th; y++)
       for (const m of ["01", "04", "07", "10"]) {
         const iso = `${y}-${m}-01`;
