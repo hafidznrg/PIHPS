@@ -2,7 +2,7 @@
   "name": "pihps-web",
   "private": true,
   "type": "module",
-  "description": "Situs harga pangan publik dari serving layer PIHPS (Astro + ECharts)",
+  "description": "Situs harga pangan publik dari serving layer PIHPS (Astro)",
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
@@ -13,11 +13,8 @@
   },
   "dependencies": {
     "@duckdb/duckdb-wasm": "1.32.0",
-    "@fontsource-variable/newsreader": "5.3.0",
-    "@fontsource/ibm-plex-mono": "5.3.0",
-    "@fontsource/ibm-plex-sans": "5.3.0",
-    "astro": "7.4.4",
-    "echarts": "6.1.0"
+    "@fontsource-variable/host-grotesk": "6.0.0",
+    "astro": "7.4.4"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",

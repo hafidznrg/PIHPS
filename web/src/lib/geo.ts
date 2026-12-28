@@ -19,6 +19,8 @@ export interface ProvinsiPath {
   /** Titik jangkar label (pusat poligon terbesar), dalam satuan viewBox. */
   cx: number;
   cy: number;
+  /** Kotak pembatas yang digambar [x0, y0, x1, y1]. */
+  kotak: [number, number, number, number];
 }
 
 export interface PetaSvg {
@@ -135,6 +137,7 @@ export function petaSvg(): PetaSvg {
   const provinsi = features.map((f) => {
     let terbesar: { a: number; c: [number, number] } = { a: -1, c: [0, 0] };
     const parts: string[] = [];
+    const kotak: ProvinsiPath["kotak"] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const poly of polys(f)) {
       const outer = poly[0]!.map(proj);
       const a = Math.abs(area(outer));
@@ -144,6 +147,12 @@ export function petaSvg(): PetaSvg {
         const r = sederhanakan(ring.map(proj), TOLERANSI);
         if (r.length < 4 || Math.abs(area(r)) < LUAS_MIN) continue;
         parts.push(pathRelatif(r));
+        for (const [x, y] of r) {
+          kotak[0] = Math.min(kotak[0], Math.floor(x));
+          kotak[1] = Math.min(kotak[1], Math.floor(y));
+          kotak[2] = Math.max(kotak[2], Math.ceil(x));
+          kotak[3] = Math.max(kotak[3], Math.ceil(y));
+        }
       }
     }
     return {
@@ -152,6 +161,7 @@ export function petaSvg(): PetaSvg {
       d: parts.join(""),
       cx: Math.round(terbesar.c[0] * 10) / 10,
       cy: Math.round(terbesar.c[1] * 10) / 10,
+      kotak,
     };
   });
   cache = { w: LEBAR, h, provinsi };

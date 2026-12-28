@@ -1,12 +1,69 @@
 ---
 import Base from "../layouts/Base.astro";
-import HargaWilayah from "../components/HargaWilayah.astro";
+import { tanggalBiasa } from "../lib/format";
+import { bahanBawaan, dataBeranda } from "../lib/muat";
+import { daftarBeranda, puncak } from "../lib/tampil/beranda";
+import { BASE, jsonAman } from "../lib/url";
+
+const data = dataBeranda();
+const awal = bahanBawaan();
 ---
 
 <Base
   title="Harga Pangan Hari Ini"
   description="Harga beras, cabai, bawang, daging, telur, minyak goreng, dan gula hari ini di seluruh Indonesia, naik atau turun dibanding minggu lalu. Data PIHPS Bank Indonesia."
-  aktif="beranda"
+  aktif="harga"
+  pilihan={awal}
+  tanah
 >
-  <HargaWilayah kode="nasional" />
+  <div id="puncak" class="beranda" set:html={puncak(data, awal, BASE).value} />
+  <div class="tanah">
+    <div class="isi">
+      <h2 class="pengantar lembut">Harga {tanggalBiasa(data.acuan)}, dibanding minggu lalu</h2>
+      <div id="semua-bahan" set:html={daftarBeranda(data, awal, BASE).value} />
+    </div>
+  </div>
+  <script type="application/json" id="data" set:html={jsonAman(data)} />
+  <script>
+    import { puncak, type DataBeranda } from "../lib/tampil/beranda";
+
+    const data = JSON.parse(document.getElementById("data")!.textContent!) as DataBeranda;
+    const base = document.body.dataset["base"]!;
+    const atas = document.getElementById("puncak")!;
+    const daftar = document.getElementById("semua-bahan")!;
+    const bawaan = document.body.dataset["aktif"]!;
+
+    function ganti(id: string): boolean {
+      if (!data.bahan.some((b) => b.id === id && b.terkini)) return false;
+      atas.innerHTML = puncak(data, id, base).value;
+      atas.querySelector("[data-cari]")?.setAttribute("role", "button");
+      document.body.dataset["aktif"] = id;
+      for (const a of daftar.querySelectorAll<HTMLAnchorElement>("a[data-id]")) {
+        const on = a.dataset["id"] === id;
+        a.classList.toggle("on", on);
+        if (on) a.setAttribute("aria-current", "true");
+        else a.removeAttribute("aria-current");
+      }
+      return true;
+    }
+
+    function pilih(id: string): boolean {
+      if (!ganti(id)) return false;
+      history.replaceState(null, "", id === bawaan ? location.pathname : `?k=${id}`);
+      const halus = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      scrollTo({ top: 0, behavior: halus ? "smooth" : "auto" });
+      return true;
+    }
+
+    daftar.addEventListener("click", (e) => {
+      const a = (e.target as Element).closest<HTMLAnchorElement>("a[data-id]");
+      if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      if (pilih(a.dataset["id"]!)) e.preventDefault();
+    });
+    document.addEventListener("pilih-bahan", (e) => {
+      if (pilih((e as CustomEvent<string>).detail)) e.preventDefault();
+    });
+    const k = new URLSearchParams(location.search).get("k");
+    if (k) ganti(k);
+  </script>
 </Base>

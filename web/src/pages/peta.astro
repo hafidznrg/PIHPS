@@ -1,338 +1,199 @@
 ---
-// Peta harga per provinsi. Peta = SVG yang dibangun saat build (lib/geo.ts) dan diwarnai
-// relatif terhadap rata-rata nasional; tampil tanpa JavaScript. JS kecil hanya untuk ganti
-// komoditas/pasar (fetch peta/<pasar>.json), tooltip, dan sorotan peta <-> tabel.
+// Peta: SVG dibangun saat build (lib/geo.ts). Belahan barat & timur adalah dua SVG: di layar
+// lebar ditempel jadi satu peta utuh, di ponsel ditumpuk supaya pulaunya tetap besar.
 import Base from "../layouts/Base.astro";
-import { getMeta, getPeta, komoditasMap } from "../lib/data";
-import { satuan, tanggalPendek } from "../lib/format";
-import { petaSvg } from "../lib/geo";
-import { kelasPerProvinsi, legendaPeta, ringkas, ringkasPeta, sorotanPeta, tabelPeta, tanggalPeta } from "../lib/peta";
-import { BASE, dataUrl } from "../lib/url";
+import { getMeta } from "../lib/data";
+import { petaSvg, type ProvinsiPath } from "../lib/geo";
+import { bahanBawaan, dataPeta } from "../lib/muat";
+import { namaWilayah } from "../lib/nama";
+import { pemilih } from "../lib/tampil/komponen";
+import { isiPeta, type Provinsi } from "../lib/tampil/peta";
+import { BASE, href, jsonAman } from "../lib/url";
 
 const meta = getMeta();
-const kmap = komoditasMap(meta);
-const awalK = kmap.has("com_3") ? "com_3" : (meta.komoditas.find((k) => k.level === 2)?.id ?? "com_1");
-const awalP = meta.jenis_pasar[0]!;
-const rows = getPeta(awalP.slug).komoditas[awalK] ?? [];
-const sat = satuan(kmap.get(awalK)?.satuan);
 const svg = petaSvg();
-const kelas = kelasPerProvinsi(rows);
-const tanggal = tanggalPeta(rows, meta.tanggal_acuan) || meta.tanggal_acuan;
-const r = ringkas(rows);
-const pos = (kode: string | null | undefined) => {
-  const p = svg.provinsi.find((x) => x.kode_bps === kode);
-  return p ? { x: (p.cx / svg.w) * 100, y: (p.cy / svg.h) * 100 } : null;
-};
-const penanda = r
-  ? [
-      { id: "mahal", label: "Termahal", nama: r.termahal.nama, p: pos(r.termahal.kode_bps) },
-      { id: "murah", label: "Termurah", nama: r.termurah.nama, p: pos(r.termurah.kode_bps) },
-    ]
-  : [];
-const clientCtx = {
-  pasar: meta.jenis_pasar.map((p) => p.slug),
-  komoditas: Object.fromEntries(meta.komoditas.map((k) => [k.id, { nama: k.nama, satuan: k.satuan }])),
-  pusat: Object.fromEntries(svg.provinsi.map((p) => [p.kode_bps, [+((p.cx / svg.w) * 100).toFixed(2), +((p.cy / svg.h) * 100).toFixed(2)]])),
-  dataBase: dataUrl("serving/peta/"),
-  base: BASE,
-  acuan: meta.tanggal_acuan,
-};
+const data = dataPeta();
+const kodeBps = new Map(meta.wilayah.filter((w) => w.level === "provinsi").map((w) => [w.kode_bps, w]));
+const provinsi: Provinsi[] = [...svg.provinsi]
+  .sort((a, b) => a.kode_bps.localeCompare(b.kode_bps))
+  .map((p) => {
+    const w = kodeBps.get(p.kode_bps);
+    return { bps: p.kode_bps, kode: w?.kode ?? null, nama: namaWilayah(w?.nama ?? p.nama) };
+  });
+const bahan = data.bahan.find((b) => b.id === bahanBawaan()) ?? data.bahan[0]!;
+const pilih = bahan.prov.some((r) => r[0] === "32") ? "32" : (bahan.prov[0]?.[0] ?? "32");
+const isi = isiPeta(bahan, provinsi, pilih, BASE);
+
+// Barat: Sumatra, Jawa, Bali, Kalimantan. Sisanya timur.
+const barat = (p: ProvinsiPath) => Number(p.kode_bps) < 40 || p.kode_bps === "51" || (Number(p.kode_bps) > 60 && Number(p.kode_bps) < 70);
+const belahan = [
+  { nama: "Indonesia barat", prov: svg.provinsi.filter(barat) },
+  { nama: "Indonesia timur", prov: svg.provinsi.filter((p) => !barat(p)) },
+].map((b) => {
+  const x = Math.min(...b.prov.map((p) => p.kotak[0])) - 2;
+  const y = Math.min(...b.prov.map((p) => p.kotak[1])) - 2;
+  const w = Math.max(...b.prov.map((p) => p.kotak[2])) + 2 - x;
+  const h = Math.max(...b.prov.map((p) => p.kotak[3])) + 2 - y;
+  return { ...b, x, y, w, h, prov: [...b.prov].sort((a, c) => Number(a.kode_bps === pilih) - Number(c.kode_bps === pilih)) };
+});
+const terlebar = Math.max(...belahan.map((b) => b.w));
 ---
 
 <Base
   title="Peta harga pangan per provinsi"
-  description="Provinsi mana yang harga beras, cabai, bawang, daging, telur, minyak goreng, dan gulanya jauh di atas atau di bawah rata-rata nasional. Data PIHPS Bank Indonesia."
+  description="Peta harga beras, cabai, bawang, daging, telur, minyak goreng, dan gula di 34 provinsi dibanding rata-rata nasional. Data PIHPS Bank Indonesia."
   aktif="peta"
+  pilihan={bahan.id}
 >
-  <section class="hero hero--ringkas">
-    <p class="kicker">Antarprovinsi · <time id="peta-tanggal" datetime={tanggal}>{tanggalPendek(tanggal)}</time></p>
-    <h1>Peta harga per provinsi</h1>
-  </section>
-
-  <section class="bagian bagian--peta" id="peta" data-ctx={JSON.stringify(clientCtx)} data-k={awalK} data-p={awalP.slug}>
-    <div class="saring" role="group" aria-label="Pilih komoditas dan jenis pasar">
-      <label class="saring__isian saring__isian--lebar">
-        <span class="sr-only">Komoditas</span>
-        <select id="peta-komoditas">
-          {meta.kategori.map((kat) => (
-            <optgroup label={kat.nama}>
-              <option value={kat.id} selected={kat.id === awalK}>{kat.nama} (rata-rata kelompok)</option>
-              {kat.komoditas.map((id) => <option value={id} selected={id === awalK}>{kmap.get(id)?.nama}</option>)}
-            </optgroup>
-          ))}
-        </select>
-      </label>
-      <label class="saring__isian">
-        <span class="sr-only">Jenis pasar</span>
-        <select id="peta-pasar">
-          {meta.jenis_pasar.map((p) => <option value={p.slug} selected={p.slug === awalP.slug}>{p.nama}</option>)}
-        </select>
-      </label>
-    </div>
-
-    <div class="sorot-peta-baris" id="peta-sorot" aria-live="polite">
-      <Fragment set:html={sorotanPeta(rows, sat, meta.tanggal_acuan).value} />
-    </div>
-    <p class="sr-only" id="peta-ringkas">{ringkasPeta(rows)}</p>
-
-    <div class="peta__tata">
-      <figure class="peta__peta">
-        <div class="peta-svg" id="peta-svg">
-          <svg viewBox={`0 0 ${svg.w} ${svg.h}`} role="img" aria-labelledby="peta-ringkas" preserveAspectRatio="xMidYMid meet">
-            <defs>
-              <pattern id="arsir" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                <rect width="6" height="6" class="arsir__latar" />
-                <line x1="0" y1="0" x2="0" y2="6" class="arsir__garis" />
-              </pattern>
-            </defs>
-            <g class="peta-svg__prov">
-              {svg.provinsi.map((p) => (
-                <path d={p.d} class={`prov k-${kelas.get(p.kode_bps) ?? "na"}`} data-kode={p.kode_bps} data-nama={p.nama} />
-              ))}
-            </g>
-          </svg>
-          <div class="peta-penanda" id="peta-penanda">
-            {penanda.map((m) =>
-              m.p ? (
-                <span class={`penanda-peta penanda-peta--${m.id}`} style={`left:${m.p.x.toFixed(2)}%;top:${m.p.y.toFixed(2)}%`} data-sisi={m.p.x > 80 ? "kanan" : m.p.x < 20 ? "kiri" : "tengah"}>
-                  <span class="penanda-peta__teks">{m.label}<span class="penanda-peta__nama"> · {m.nama}</span></span>
-                </span>
-              ) : null,
-            )}
-          </div>
-          <div class="peta-tip" id="peta-tip" hidden></div>
-        </div>
-        <figcaption>
-          <p class="legenda__judul">Dibanding rata-rata nasional</p>
-          <div id="peta-legenda"><Fragment set:html={legendaPeta(rows).value} /></div>
-          <p class="legenda__na"><span class="legenda__warna k-na" aria-hidden="true"></span>Tanpa data aktif</p>
-        </figcaption>
-      </figure>
-      <div>
-        <div class="tabel-wadah peta__tabel" id="peta-tabel">
-          <Fragment set:html={tabelPeta(rows, BASE, meta.tanggal_acuan).value} />
-        </div>
-        <button type="button" class="tombol tombol--garis tabel-buka" id="tabel-buka" hidden>Tampilkan semua provinsi</button>
+  <div class="isi">
+    <div id="judul-peta" set:html={pemilih(bahan.nama, "bahan", href("komoditas/")).value} />
+    <div class="ujung" id="ujung" set:html={isi.ujung.value} />
+  </div>
+  <div class="peta-area" id="area">
+    <div class="isi">
+      <div class="peta" id="peta" style={`aspect-ratio:${svg.w}/${svg.h}`}>
+        {belahan.map((b) => (
+          <figure class="pulau" style={`--l:${(b.x / svg.w) * 100}%;--t:${(b.y / svg.h) * 100}%;--w:${(b.w / svg.w) * 100}%;--s:${(b.w / terlebar) * 100}%`}>
+            <svg viewBox={`${b.x} ${b.y} ${b.w} ${b.h}`} role="group" aria-label={`Peta ${b.nama}`}>
+              {b.prov.map((p) => {
+                const w = isi.warna.get(p.kode_bps)!;
+                return (
+                  <path
+                    class={`prov${w.isi ? "" : " na"}${p.kode_bps === pilih ? " on" : ""}`}
+                    d={p.d}
+                    style={w.isi ? `fill:${w.isi}` : undefined}
+                    data-bps={p.kode_bps}
+                    data-cx={p.cx}
+                    data-cy={p.cy}
+                    tabindex="0"
+                    role="button"
+                    aria-pressed={p.kode_bps === pilih ? "true" : "false"}
+                    aria-label={w.label}
+                  />
+                );
+              })}
+            </svg>
+            <figcaption>{b.nama}</figcaption>
+          </figure>
+        ))}
       </div>
+      <div id="terpilih" aria-live="polite" set:html={isi.terpilih.value} />
     </div>
-    <p class="catatan">Wilayah mengikuti 34 provinsi yang dipakai PIHPS. Ketuk provinsi untuk melihat angkanya.</p>
+    <svg class="penunjuk" id="penunjuk" aria-hidden="true"></svg>
+  </div>
+  <section class="isi bagian rapat" aria-label="Harga semua provinsi">
+    <p class="lembut pengantar" id="catatan">{isi.catatan}</p>
+    <div id="daftar-prov" set:html={isi.daftar.value} />
   </section>
-
+  <script type="application/json" id="data" set:html={jsonAman({ ...data, provinsi })} />
   <script>
-    import { persen, rupiah, satuan, tanggalPendek } from "../lib/format";
-    import { KELAS, kelasPerProvinsi, legendaPeta, ringkas, ringkasPeta, sorotanPeta, tabelPeta, tanggalPeta } from "../lib/peta";
-    import type { PetaBaris, PetaDoc } from "../lib/types";
+    import { pemilih } from "../lib/tampil/komponen";
+    import { isiPeta, type DataPeta, type Provinsi } from "../lib/tampil/peta";
 
-    interface Ctx {
-      pasar: string[];
-      komoditas: Record<string, { nama: string; satuan: string | null }>;
-      pusat: Record<string, [number, number]>;
-      dataBase: string;
-      base: string;
-      acuan: string;
+    const data = JSON.parse(document.getElementById("data")!.textContent!) as DataPeta & { provinsi: Provinsi[] };
+    const base = document.body.dataset["base"]!;
+    const area = document.getElementById("area")!;
+    const paths = [...area.querySelectorAll<SVGPathElement>("path.prov")];
+    const penunjuk = document.getElementById("penunjuk") as unknown as SVGSVGElement;
+    const terpilih = document.getElementById("terpilih")!;
+    let bahan = data.bahan.find((b) => b.id === document.body.dataset["aktif"])!;
+    let pilih = area.querySelector<SVGPathElement>("path.on")?.dataset["bps"] ?? "32";
+
+    const pusat = (p: SVGPathElement) => new DOMPoint(Number(p.dataset["cx"]), Number(p.dataset["cy"])).matrixTransform(p.getScreenCTM()!);
+
+    /** Garis dari provinsi terpilih ke titiknya (layar lebar saja). */
+    function garis() {
+      penunjuk.innerHTML = "";
+      const sorot = terpilih.querySelector<HTMLElement>(".sorot");
+      sorot?.removeAttribute("style");
+      const path = paths.find((p) => p.dataset["bps"] === pilih);
+      const dot = terpilih.querySelector(".titik i.on");
+      if (!sorot || !path || !dot || !matchMedia("(min-width: 768px)").matches) return;
+      const a = area.getBoundingClientRect();
+      const d = dot.getBoundingClientRect();
+      const kiri = terpilih.getBoundingClientRect();
+      const x = d.left + d.width / 2;
+      const kanan = x - kiri.left > kiri.width / 2;
+      sorot.style.textAlign = kanan ? "right" : "left";
+      sorot.style[kanan ? "marginRight" : "marginLeft"] = `${(kanan ? kiri.right - x : x - kiri.left) + 20}px`;
+      const c = pusat(path);
+      const peta = document.getElementById("peta")!.getBoundingClientRect();
+      const X = x - a.left;
+      const bawah = dot.getBoundingClientRect().top - a.top;
+      penunjuk.innerHTML = `<path d="M${c.x - a.left} ${c.y - a.top}V${peta.bottom - a.top + 8}H${X}V${bawah}"/><circle cx="${c.x - a.left}" cy="${c.y - a.top}" r="4"/>`;
     }
-    const root = document.getElementById("peta")!;
-    const ctx = JSON.parse(root.dataset["ctx"]!) as Ctx;
-    const params = new URLSearchParams(location.search);
-    let k = params.get("k") && ctx.komoditas[params.get("k")!] ? params.get("k")! : root.dataset["k"]!;
-    let p = ctx.pasar.includes(params.get("p") ?? "") ? params.get("p")! : root.dataset["p"]!;
 
-    const pilihK = document.getElementById("peta-komoditas") as HTMLSelectElement;
-    const pilihP = document.getElementById("peta-pasar") as HTMLSelectElement;
-    const wadah = document.getElementById("peta-svg")!;
-    const paths = [...wadah.querySelectorAll<SVGPathElement>("path.prov")];
-    const grup = wadah.querySelector("g")!;
-    const tip = document.getElementById("peta-tip")!;
-    const penanda = document.getElementById("peta-penanda")!;
-    const tabel = document.getElementById("peta-tabel")!;
-    const sorot = document.getElementById("peta-sorot")!;
-    const legenda = document.getElementById("peta-legenda")!;
-    const tanggalEl = document.getElementById("peta-tanggal") as HTMLTimeElement;
-    const ringkasEl = document.getElementById("peta-ringkas")!;
-
-    const cache = new Map<string, Promise<PetaDoc>>();
-    const load = (slug: string) => {
-      if (!cache.has(slug))
-        cache.set(
-          slug,
-          fetch(`${ctx.dataBase}${slug}.json`).then((r) => {
-            if (!r.ok) throw new Error(`HTTP ${r.status}`);
-            return r.json() as Promise<PetaDoc>;
-          }),
-        );
-      return cache.get(slug)!;
-    };
-
-    let byKode = new Map<string, PetaBaris>();
-    let sat = "";
-
-    function terapkan(rows: PetaBaris[]) {
-      const kelas = kelasPerProvinsi(rows);
-      for (const el of paths) el.setAttribute("class", `prov k-${kelas.get(el.dataset["kode"]!) ?? "na"}`);
-      byKode = new Map(rows.filter((r) => r.is_aktif && r.kode_bps).map((r) => [r.kode_bps!, r]));
-      sat = satuan(ctx.komoditas[k]?.satuan);
-      sorot.innerHTML = sorotanPeta(rows, sat, ctx.acuan).value;
-      legenda.innerHTML = legendaPeta(rows).value;
-      tabel.innerHTML = tabelPeta(rows, ctx.base, ctx.acuan).value;
-      ringkasEl.textContent = ringkasPeta(rows) || "Belum ada data provinsi untuk pilihan ini.";
-      const tanggal = tanggalPeta(rows, ctx.acuan);
-      if (tanggal) {
-        tanggalEl.dateTime = tanggal;
-        tanggalEl.textContent = tanggalPendek(tanggal);
+    function gambar(gantiBahan: boolean) {
+      const isi = isiPeta(bahan, data.provinsi, pilih, base);
+      terpilih.innerHTML = isi.terpilih.value;
+      document.getElementById("daftar-prov")!.innerHTML = isi.daftar.value;
+      if (gantiBahan) {
+        document.getElementById("judul-peta")!.innerHTML = pemilih(bahan.nama, "bahan", `${base}komoditas/`).value;
+        document.querySelector("#judul-peta [data-cari]")?.setAttribute("role", "button");
+        document.getElementById("ujung")!.innerHTML = isi.ujung.value;
+        document.getElementById("catatan")!.textContent = isi.catatan;
+        document.body.dataset["aktif"] = bahan.id;
       }
-      const r = ringkas(rows);
-      penanda.innerHTML = "";
-      if (r) {
-        for (const [id, label, b] of [["mahal", "Termahal", r.termahal], ["murah", "Termurah", r.termurah]] as const) {
-          const c = ctx.pusat[b.kode_bps ?? ""];
-          if (!c) continue;
-          const el = document.createElement("span");
-          el.className = `penanda-peta penanda-peta--${id}`;
-          el.style.left = `${c[0]}%`;
-          el.style.top = `${c[1]}%`;
-          el.dataset["sisi"] = c[0] > 80 ? "kanan" : c[0] < 20 ? "kiri" : "tengah";
-          const teks = document.createElement("span");
-          teks.className = "penanda-peta__teks";
-          teks.textContent = label;
-          const nama = document.createElement("span");
-          nama.className = "penanda-peta__nama";
-          nama.textContent = ` · ${b.nama}`;
-          teks.append(nama);
-          el.append(teks);
-          penanda.append(el);
+      for (const p of paths) {
+        const w = isi.warna.get(p.dataset["bps"]!)!;
+        const on = p.dataset["bps"] === pilih;
+        p.style.fill = w.isi ?? "";
+        p.classList.toggle("na", !w.isi);
+        p.classList.toggle("on", on);
+        p.setAttribute("aria-pressed", String(on));
+        p.setAttribute("aria-label", w.label);
+        // digambar terakhir supaya garis tepinya tidak tertutup tetangga
+        if (on && p.parentNode!.lastElementChild !== p) {
+          const fokus = document.activeElement === p;
+          p.parentNode!.appendChild(p);
+          if (fokus) p.focus();
         }
       }
+      garis();
     }
 
-    async function render() {
-      pilihK.value = k;
-      pilihP.value = p;
-      const url = new URL(location.href);
-      url.searchParams.set("k", k);
-      url.searchParams.set("p", p);
-      history.replaceState(null, "", url);
-      wadah.classList.add("peta-svg--memuat");
-      try {
-        const doc = await load(p);
-        terapkan(doc.komoditas[k] ?? []);
-      } catch {
-        sorot.innerHTML = '<p class="kosong">Gagal memuat data. Periksa koneksi lalu coba lagi.</p>';
-      } finally {
-        wadah.classList.remove("peta-svg--memuat");
-      }
+    function ganti(id: string): boolean {
+      const b = data.bahan.find((x) => x.id === id);
+      if (!b) return false;
+      bahan = b;
+      gambar(true);
+      return true;
     }
 
-    // --- sorotan provinsi: peta <-> tabel, dan tooltip
-    let aktif: string | null = null;
-    function sorotProv(kode: string | null) {
-      if (kode === aktif) return;
-      aktif = kode;
-      for (const el of paths) el.classList.toggle("prov--aktif", el.dataset["kode"] === kode);
-      const el = paths.find((x) => x.dataset["kode"] === kode);
-      if (el) grup.append(el); // ke depan supaya garis tepinya tidak tertutup tetangga
-      tabel.querySelectorAll("tr[data-kode]").forEach((tr) => tr.classList.toggle("aktif", (tr as HTMLElement).dataset["kode"] === kode));
+    function sorot(bps: string) {
+      pilih = bps;
+      gambar(false);
     }
-    function tampilTip(kode: string, x: number, y: number) {
-      const r = byKode.get(kode);
-      const nama = paths.find((el) => el.dataset["kode"] === kode)?.dataset["nama"] ?? kode;
-      tip.innerHTML = "";
-      const b = document.createElement("strong");
-      b.textContent = r?.nama ?? nama;
-      tip.append(b);
-      const baris = (t: string) => {
-        const s = document.createElement("span");
-        s.textContent = t;
-        tip.append(s);
-      };
-      if (r) {
-        baris(`${rupiah(r.harga)}${sat}`);
-        baris(`${persen(r.selisih_pct_nasional)} vs nasional`);
-        baris(`${persen(r.perubahan_pct_7h)} dari minggu lalu`);
-        baris(`Harga per ${tanggalPendek(r.tanggal)}`);
-      } else baris("Belum ada data aktif");
-      tip.hidden = false;
-      const box = wadah.getBoundingClientRect();
-      const w = tip.offsetWidth;
-      const h = tip.offsetHeight;
-      let left = x - box.left + 12;
-      if (left + w > box.width) left = x - box.left - w - 12;
-      let top = y - box.top - h - 10;
-      if (top < 0) top = y - box.top + 14;
-      tip.style.left = `${Math.max(0, left)}px`;
-      tip.style.top = `${top}px`;
-    }
-    function sembunyi() {
-      tip.hidden = true;
-      sorotProv(null);
-    }
-    function dariPointer(e: MouseEvent) {
-      const el = (e.target as Element).closest?.("path.prov") as SVGPathElement | null;
-      if (!el) return sembunyi();
-      sorotProv(el.dataset["kode"]!);
-      tampilTip(el.dataset["kode"]!, e.clientX, e.clientY);
-    }
-    // mouse: ikuti kursor; sentuh: ketuk provinsi untuk menampilkan angkanya
-    wadah.addEventListener("pointermove", (e) => {
-      if (e.pointerType === "mouse") dariPointer(e);
-    });
-    wadah.addEventListener("click", dariPointer);
-    wadah.addEventListener("pointerleave", (e) => {
-      if (e.pointerType === "mouse") sembunyi();
-    });
-    document.addEventListener("pointerdown", (e) => {
-      if (!wadah.contains(e.target as Node)) sembunyi();
-    });
-    tabel.addEventListener("pointerover", (e) => {
-      const tr = (e.target as Element).closest("tr[data-kode]") as HTMLElement | null;
-      sorotProv(tr?.dataset["kode"] ?? null);
-    });
-    tabel.addEventListener("pointerleave", () => sorotProv(null));
-    tabel.addEventListener("focusin", (e) => sorotProv(((e.target as Element).closest("tr[data-kode]") as HTMLElement | null)?.dataset["kode"] ?? null));
 
-    // legenda: sorot provinsi satu kelas
-    const kelasIds = new Set<string>(KELAS.map((x) => x.id));
-    legenda.addEventListener("pointerover", (e) => {
-      const li = (e.target as Element).closest("[data-kelas]") as HTMLElement | null;
-      const id = li?.dataset["kelas"];
-      wadah.dataset["sorotKelas"] = id && kelasIds.has(id) ? id : "";
+    area.querySelector("#peta")!.addEventListener("click", (e) => {
+      const ev = e as MouseEvent;
+      const kena = (ev.target as Element).closest<SVGPathElement>("path.prov");
+      if (kena) return sorot(kena.dataset["bps"]!);
+      // ketukan di laut memilih provinsi terdekat supaya pulau kecil tetap terjangkau
+      const jarak = paths.map((p) => {
+        const c = pusat(p);
+        return { p, d: Math.hypot(c.x - ev.clientX, c.y - ev.clientY) };
+      });
+      const dekat = jarak.sort((a, b) => a.d - b.d)[0];
+      if (dekat && dekat.d < 48) sorot(dekat.p.dataset["bps"]!);
     });
-    legenda.addEventListener("pointerleave", () => (wadah.dataset["sorotKelas"] = ""));
+    area.querySelector("#peta")!.addEventListener("keydown", (e) => {
+      const ev = e as KeyboardEvent;
+      const p = (ev.target as Element).closest<SVGPathElement>("path.prov");
+      if (!p || (ev.key !== "Enter" && ev.key !== " ")) return;
+      ev.preventDefault();
+      sorot(p.dataset["bps"]!);
+    });
+    document.addEventListener("pilih-bahan", (e) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (!ganti(id)) return;
+      e.preventDefault();
+      history.replaceState(null, "", `?k=${id}`);
+    });
 
-    // Isi awal sudah dirender saat build; render ulang hanya bila URL meminta pilihan lain.
-    // Selain itu data tetap dimuat diam-diam untuk tooltip.
-    if (k !== root.dataset["k"] || p !== root.dataset["p"]) void render();
-    else
-      void load(p)
-        .then((doc) => {
-          const rows = doc.komoditas[k] ?? [];
-          byKode = new Map(rows.filter((r) => r.is_aktif && r.kode_bps).map((r) => [r.kode_bps!, r]));
-          sat = satuan(ctx.komoditas[k]?.satuan);
-        })
-        .catch(() => {});
-
-    // HP: ringkas tabel jadi 10 teratas; tombol membuka semuanya
-    const buka = document.getElementById("tabel-buka") as HTMLButtonElement;
-    const aturRingkas = () => {
-      const n = tabel.querySelectorAll("tbody tr").length;
-      const ringkas = n > 10 && !buka.dataset["dibuka"];
-      tabel.classList.toggle("peta__tabel--ringkas", ringkas);
-      buka.hidden = !ringkas;
-      buka.textContent = `Tampilkan semua ${n} provinsi`;
-    };
-    buka.addEventListener("click", () => {
-      buka.dataset["dibuka"] = "1";
-      aturRingkas();
-    });
-    aturRingkas();
-    new MutationObserver(aturRingkas).observe(tabel, { childList: true });
-
-    pilihK.addEventListener("change", () => {
-      k = pilihK.value;
-      void render();
-    });
-    pilihP.addEventListener("change", () => {
-      p = pilihP.value;
-      void render();
-    });
+    const k = new URLSearchParams(location.search).get("k");
+    if (k) ganti(k);
+    new ResizeObserver(garis).observe(area);
+    void document.fonts.ready.then(garis);
   </script>
 </Base>

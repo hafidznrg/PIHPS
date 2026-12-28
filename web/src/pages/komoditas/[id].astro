@@ -1,225 +1,211 @@
 ---
 import Base from "../../layouts/Base.astro";
 import { getMeta, getTren, komoditasMap } from "../../lib/data";
-import { persen, rupiah, satuan, tanggalPanjang, tanggalPendek } from "../../lib/format";
-import { tanggalPeta } from "../../lib/peta";
-import { badgeArah, perTanggal } from "../../lib/render";
-import { dataUrl, href, wilayahHref } from "../../lib/url";
-import type { JenisPasarId } from "../../lib/types";
+import { angka, persen, rupiah, satuan, tanggalPendek, tanggalTipis } from "../../lib/format";
+import { jalurPasok, ubah, type Mata } from "../../lib/harga";
+import { dataRincian, terkiniNasional } from "../../lib/muat";
+import { namaBahan, namaWilayah } from "../../lib/nama";
+import { persenDari, rentangPersen } from "../../lib/skala";
+import { baris, daftar, garisTitik, pemilih, selUbah } from "../../lib/tampil/komponen";
+import { rincian } from "../../lib/tampil/rincian";
+import { bahanHref, href, jsonAman, wilayahHref } from "../../lib/url";
 
 export function getStaticPaths() {
   return getMeta().komoditas.map((k) => ({ params: { id: k.id } }));
 }
 const { id } = Astro.params;
 const meta = getMeta();
-const kmap = komoditasMap(meta);
-const k = kmap.get(id)!;
-const kategori = kmap.get(k.kategori_id);
+const k = komoditasMap(meta).get(id)!;
 const tren = getTren(id);
-const pasarNama = new Map(meta.jenis_pasar.map((p) => [p.id, p.nama]));
-const nasional = new Map(tren.nasional_terkini.map((t) => [t.jenis_pasar_id, t]));
-const utama = nasional.get(1) ?? tren.nasional_terkini[0];
+const data = dataRincian(id);
+const nama = namaBahan(k.nama);
+const utama = data.pasar.find((p) => p.id === 1) ?? data.pasar[0];
+const awal = utama ? rincian(data, utama, 1, nama) : null;
+const tahunAwal = (data.minggu[0] ?? meta.statistik.tanggal_awal).slice(0, 4);
 
 // Rantai pasok: urutan alur barang, hanya yang datanya masih aktif.
-const alur: { id: JenisPasarId; ket: string }[] = [
-  { id: 4, ket: "dijual petani/peternak" },
-  { id: 3, ket: "grosir di pasar induk" },
-  { id: 1, ket: "eceran di pasar" },
-  { id: 2, ket: "eceran di supermarket" },
-];
-const rantai = alur
-  .map((a) => ({ ...a, t: nasional.get(a.id) }))
-  .filter((a) => a.t?.is_aktif)
-  .map((a) => ({ ...a, harga: a.t!.harga, tanggal: a.t!.tanggal }));
-const rantaiTerbaru = tanggalPeta(rantai, meta.tanggal_acuan);
-const naikDari = (i: number) => (i > 0 ? ((rantai[i]!.harga - rantai[i - 1]!.harga) / rantai[i - 1]!.harga) * 100 : null);
-const produsen = rantai.find((r) => r.id === 4)?.harga;
-const eceran = rantai.find((r) => r.id === 1)?.harga;
-
-const provinsi = tren.provinsi_terkini;
-const provTerbaru = tanggalPeta(provinsi, meta.tanggal_acuan);
-const maxProv = Math.max(...provinsi.map((p) => p.harga), 1);
-const nasionalEceran = nasional.get(1)?.is_aktif ? nasional.get(1)!.harga : null;
-const pembanding = utama
-  ? [
-      { label: "Seminggu lalu", harga: utama.harga_7h, pct: utama.perubahan_pct_7h },
-      { label: "Sebulan lalu", harga: utama.harga_30h, pct: utama.perubahan_pct_30h },
-      { label: "Setahun lalu", harga: utama.harga_1th, pct: utama.perubahan_pct_1th },
-    ]
-  : [];
-const termurah = provinsi[0];
-const termahal = provinsi[provinsi.length - 1];
-const judul = k.level === 1 ? `Harga ${k.nama} (rata-rata kategori)` : `Harga ${k.nama}`;
-const clientCtx = {
-  url: dataUrl(`serving/tren/${id}.json`),
-  pasar: Object.fromEntries(meta.jenis_pasar.map((p) => [p.id, p.nama])),
-  het: k.het?.harga ?? null,
+const mata = (pid: number, label: string): (Mata & { id: number })[] => {
+  const p = data.pasar.find((x) => x.id === pid);
+  return p?.aktif ? [{ id: pid, nama: label, harga: p.h, tanggal: p.t }] : [];
 };
+const rantai = [...mata(4, "Petani atau produsen"), ...mata(3, "Pedagang besar"), ...mata(1, "Pasar tradisional")];
+const jalur = jalurPasok(rantai, rantai.some((r) => r.id === 4), rantai.some((r) => r.id === 1));
+const modern = data.pasar.find((p) => p.id === 2 && p.aktif);
+const maks = Math.max(1, ...rantai.map((r) => r.harga), modern?.h ?? 0);
+const lebar = (v: number) => `${((v / maks) * 100).toFixed(2)}%`;
+
+// Provinsi: selalu pasar tradisional.
+const nas = data.pasar.find((p) => p.id === 1);
+const prov = [...tren.provinsi_terkini].sort((a, b) => a.harga - b.harga || a.nama.localeCompare(b.nama, "id"));
+const tglNas = nas?.t ?? meta.tanggal_acuan;
+const murah = prov[0];
+const mahal = prov[prov.length - 1];
+const acuan = nas?.h ?? prov[Math.floor(prov.length / 2)]?.harga ?? 0;
+const pct = prov.map((p) => persenDari(p.harga, acuan));
+const titik =
+  prov.length > 1 && nas
+    ? garisTitik(
+        prov.map((p, i) => ({ nama: `${namaWilayah(p.nama)} ${rupiah(p.harga)}`, p: pct[i]! })),
+        rentangPersen(pct),
+        {
+          nasional: `Nasional ${angka(nas.h)}`,
+          kiri: [namaWilayah(murah!.nama), angka(murah!.harga)],
+          kanan: [namaWilayah(mahal!.nama), angka(mahal!.harga)],
+          label: `Harga per provinsi: termurah ${namaWilayah(murah!.nama)} ${rupiah(murah!.harga)}, termahal ${namaWilayah(mahal!.nama)} ${rupiah(mahal!.harga)}, nasional ${rupiah(nas.h)}.`,
+        },
+      )
+    : null;
+const barisProv = prov.map((p) =>
+  baris({ nama: namaWilayah(p.nama), href: wilayahHref(p.kode_wilayah), harga: p.harga, tanggal: p.tanggal !== tglNas ? p.tanggal : null }),
+);
+const judulProv =
+  prov.length > 1
+    ? `${namaWilayah(murah!.nama)} paling murah, ${namaWilayah(mahal!.nama)} paling mahal`
+    : prov.length === 1
+      ? `Baru ada data dari ${namaWilayah(murah!.nama)}`
+      : "Belum ada data per provinsi";
+
+// Halaman kelompok: isi kelompoknya.
+const nasionalSemua = terkiniNasional();
+const anggota = k.level === 1 ? (meta.kategori.find((x) => x.id === id)?.komoditas ?? []) : [];
+const map = komoditasMap(meta);
+const judul = k.level === 1 ? `Harga ${k.nama} (rata-rata kategori)` : `Harga ${k.nama}`;
 ---
 
 <Base
   title={judul}
-  description={`${judul} hari ini${utama ? ` ${rupiah(utama.harga)}${satuan(k.satuan)}` : ""}: tren sejak 2017, perbandingan harga produsen sampai pasar, dan provinsi termurah-termahal. Data PIHPS Bank Indonesia.`}
-  aktif="komoditas"
+  description={`${judul} hari ini${utama ? ` ${rupiah(utama.h)}${satuan(k.satuan)}` : ""}: tren sejak ${tahunAwal}, perbandingan harga produsen sampai pasar, dan provinsi termurah-termahal. Data PIHPS Bank Indonesia.`}
+  pilihan={id}
 >
-  <section class="hero hero--harga">
-    <p class="kicker"><a href={href("komoditas/")}>Komoditas</a>{kategori && k.level === 2 && <> · {kategori.nama}</>}</p>
-    <h1>{judul}</h1>
-    {utama ? (
+  <div class="isi">
+    <Fragment set:html={pemilih(k.level === 1 ? `${nama} (rata-rata)` : nama, "bahan", href("komoditas/")).value} />
+    {awal ? (
       <>
-        <p class="hero__ket">
-          Rata-rata nasional di {pasarNama.get(utama.jenis_pasar_id as JenisPasarId)?.toLowerCase()}, {tanggalPanjang(utama.tanggal)}.
-        </p>
-        {k.het && (
-          <p class="hero__ket">
-            Harga Eceran Tertinggi (HET): <strong>{rupiah(k.het.harga)}</strong>{satuan(k.het.satuan)}
-            {utama.harga > k.het.harga ? " — harga pasar saat ini di atas HET." : " — harga pasar saat ini di bawah HET."}
-          </p>
-        )}
-        <div class="hero__angka">
-          <p class="harga-besar">
-            {rupiah(utama.harga)}<span class="kartu__satuan">{satuan(k.satuan)}</span>
-          </p>
-          <Fragment set:html={badgeArah(utama).value} />
-        </div>
-      </>
-    ) : (
-      <p class="kosong">Belum ada data nasional untuk komoditas ini.</p>
-    )}
-  </section>
-
-  {utama && (
-    <dl class="statistik bagian">
-      {pembanding.map((b) => (
-        <div>
-          <dt>{b.label}</dt>
-          <dd>{b.harga != null ? rupiah(b.harga) : "–"}</dd>
-          {b.pct != null && (
-            <dd class={`catatan ${b.pct > 0.5 ? "ubah--naik" : b.pct < -0.5 ? "ubah--turun" : ""}`}>{persen(b.pct)} sampai {tanggalPendek(utama!.tanggal)}</dd>
+        <div class="atas" id="atas" set:html={awal.atas.value} />
+        {k.het && <p class="lembut">Harga Eceran Tertinggi {rupiah(k.het.harga)}{satuan(k.het.satuan)}.</p>}
+        <div class="kendali" id="kendali" hidden>
+          <div class="pilihan" role="group" aria-label="Rentang waktu">
+            {[[1, "1 tahun"], [3, "3 tahun"], [0, `Sejak ${tahunAwal}`]].map(([v, t]) => (
+              <button type="button" data-tahun={v} aria-pressed={v === 1 ? "true" : "false"}>{t}</button>
+            ))}
+          </div>
+          {data.pasar.length > 1 && (
+            <div class="pilihan pilihan-pasar" role="group" aria-label="Jenis pasar">
+              {data.pasar.map((p) => (
+                <button type="button" data-pasar={p.id} aria-pressed={p === utama ? "true" : "false"}>{namaBahan(p.nama)}</button>
+              ))}
+            </div>
           )}
         </div>
-      ))}
-      <div>
-        <dt>Jenis pasar terpantau</dt>
-        <dd>{tren.nasional_terkini.filter((t) => t.is_aktif).length} dari 4</dd>
-      </div>
-    </dl>
+        {utama!.id !== 1 && <p class="lembut">Belum ada data pasar tradisional. Yang tampil: {utama!.nama.toLowerCase()}.</p>}
+      </>
+    ) : (
+      <p class="ubah">Belum ada data nasional untuk bahan ini.</p>
+    )}
+  </div>
+
+  {awal && (
+    <>
+      <div class="cakrawala" id="grafik" set:html={awal.grafik.value} />
+      <div class="tanah dasar-grafik" id="bawah" set:html={awal.bawah.value} />
+    </>
   )}
 
-  {rantai.length >= 2 && (
-    <section class="bagian panel" aria-labelledby="judul-rantai">
-      <div class="bagian__kepala">
-        <h2 id="judul-rantai">Dari produsen sampai ke pembeli</h2>
-        <p class="catatan">Rata-rata nasional per mata rantai</p>
+  {jalur && (
+    <section class="isi bagian" aria-labelledby="judul-jalur">
+      <h2 id="judul-jalur">{jalur.judul}</h2>
+      {jalur.judul.includes("bertambah") && <p class="lembut">Untuk ongkos angkut, susut, dan keuntungan pedagang.</p>}
+      <div class={jalur.menanjak ? "batang" : "batang terpisah"} aria-hidden="true">
+        {jalur.langkah.map((l, i) => (
+          <i class={`c${i + 3 - jalur.langkah.length}`} style={`width:${lebar(jalur.menanjak && i ? l.tambah! : l.harga)}`} />
+        ))}
       </div>
-      <ol class="alur" style={`--n:${rantai.length}`}>
-        {rantai.map((r, i) => {
-          const naik = naikDari(i);
-          return (
-            <li class="alur__langkah">
-              <span class="alur__nama">{pasarNama.get(r.id)}</span>
-              <span class="alur__ket">{r.ket}<Fragment set:html={perTanggal(r.tanggal, rantaiTerbaru).value} /></span>
-              <span class="alur__harga">{rupiah(r.harga)}</span>
-              <span class={`alur__naik${naik != null && naik > 0 ? " ubah--naik" : naik != null && naik < 0 ? " ubah--turun" : ""}`}>{naik != null ? `${persen(naik)} dari sebelumnya` : "titik awal"}</span>
-            </li>
-          );
-        })}
-      </ol>
-      {produsen && eceran && (
-        <p class="catatan">
-          Harga di pasar tradisional {persen(((eceran - produsen) / produsen) * 100, { tanda: false })}{" "}
-          {eceran >= produsen ? "lebih tinggi" : "lebih rendah"} dari harga di tingkat produsen. Selisih ini mencakup ongkos angkut,
-          penyimpanan, susut, dan keuntungan pedagang di setiap mata rantai.
-        </p>
+      <ul class="kunci">
+        {jalur.langkah.map((l, i) => (
+          <li class={`c${i + 3 - jalur.langkah.length}`}>
+            <span>{l.nama}</span>
+            <strong><span class="sr">Rp</span>{angka(l.harga)}</strong>
+            <em>
+              {l.tambah == null ? "Harga awal" : l.tambah > 0 ? `Bertambah ${angka(l.tambah)}` : l.tambah < 0 ? `Berkurang ${angka(-l.tambah)}` : "Sama"}, {tanggalTipis(l.tanggal)}
+            </em>
+          </li>
+        ))}
+      </ul>
+      {modern && (
+        <>
+          <div class="luar" style={`width:${lebar(modern.h)}`} />
+          <p>
+            Supermarket <span class="sr">Rp</span>{angka(modern.h)}, harga {tanggalPendek(modern.t)}.{" "}
+            <span class="lembut">Jalur penjualan terpisah, bukan langkah setelah pasar.</span>
+          </p>
+        </>
       )}
     </section>
   )}
 
-  <section class="bagian panel" aria-labelledby="judul-tren">
-    <div class="bagian__kepala">
-      <h2 id="judul-tren">Tren harga nasional</h2>
-      <p class="catatan">Rata-rata mingguan sejak {tanggalPendek(tren.mingguan.minggu[0] ?? meta.statistik.tanggal_awal)}</p>
-    </div>
-    <div id="grafik-tren" class="grafik grafik--tinggi grafik-memuat" role="img" aria-label={`Grafik tren mingguan ${k.nama} per jenis pasar`} data-ctx={JSON.stringify(clientCtx)}>
-      Memuat grafik…
-    </div>
-    <p class="catatan">Geser atau cubit grafik untuk mengubah rentang waktu. Ketuk nama jenis pasar untuk menyembunyikan garisnya.</p>
+  <section class="isi bagian" aria-labelledby="judul-prov">
+    <h2 id="judul-prov">{judulProv}</h2>
+    {prov.length > 0 && (
+      <>
+        <p class="lembut">Harga per provinsi di pasar tradisional.</p>
+        {titik && <Fragment set:html={titik.value} />}
+        <div class="ringkas" id="provinsi">
+          <Fragment set:html={daftar(barisProv.slice(0, 6)).value} />
+          {prov.length > 6 && (
+            <details>
+              <summary class="taut">Lihat {prov.length} provinsi</summary>
+              <Fragment set:html={daftar(barisProv.slice(6)).value} />
+            </details>
+          )}
+        </div>
+        <p><a class="taut sentuh" href={`${href("peta/")}?k=${id}`}>Lihat di peta</a></p>
+      </>
+    )}
   </section>
 
-  {provinsi.length > 0 && termurah && termahal && (
-    <section class="bagian panel" aria-labelledby="judul-prov">
-      <div class="bagian__kepala">
-        <h2 id="judul-prov">Harga di setiap provinsi</h2>
-        <a class="catatan" href={`${href("peta/")}?k=${id}`}>Lihat di peta →</a>
-      </div>
-      <p class="hero__ket">
-        Termurah di <a href={wilayahHref(termurah.kode_wilayah)}>{termurah.nama}</a> ({rupiah(termurah.harga)}), termahal di{" "}
-        <a href={wilayahHref(termahal.kode_wilayah)}>{termahal.nama}</a> ({rupiah(termahal.harga)}), selisih{" "}
-        {persen(((termahal.harga - termurah.harga) / termurah.harga) * 100, { tanda: false })}. Pasar tradisional
-        {nasionalEceran && <>; garis tegak merah menandai rata-rata nasional {rupiah(nasionalEceran)}</>}.
-      </p>
-      <ul class="batang-daftar">
-        {provinsi.map((p) => (
-          <li class="batang">
-            <span><a href={wilayahHref(p.kode_wilayah)}>{p.nama}</a><Fragment set:html={perTanggal(p.tanggal, provTerbaru).value} /></span>
-            <span class="batang__isi">
-              <span style={`width:${((p.harga / maxProv) * 100).toFixed(1)}%`} />
-              {nasionalEceran && <i style={`left:${((nasionalEceran / maxProv) * 100).toFixed(1)}%`} />}
-            </span>
-            <span class="batang__nilai">{rupiah(p.harga)}</span>
-          </li>
-        ))}
-      </ul>
+  {anggota.length > 0 && (
+    <section class="isi bagian" aria-labelledby="judul-anggota">
+      <h2 id="judul-anggota">Isi kelompok ini</h2>
+      <Fragment
+        set:html={daftar(
+          anggota.flatMap((a) => {
+            const t = nasionalSemua.get(a);
+            const u = t ? ubah(t.harga, t.harga_7h) : null;
+            return [
+              baris({
+                nama: namaBahan(map.get(a)?.nama ?? a),
+                href: bahanHref(a),
+                harga: t?.harga ?? null,
+                kanan: t ? selUbah(u, u ? persen(u.pct, { tanda: false }) : "") : undefined,
+              }),
+            ];
+          }),
+        ).value}
+      />
     </section>
   )}
 
+  <script type="application/json" id="data" set:html={jsonAman({ ...data, nama })} />
   <script>
-    import { tanggalPendek } from "../../lib/format";
-    import type { TrenDoc } from "../../lib/types";
+    import { rincian, type DataRincian, type Rentang } from "../../lib/tampil/rincian";
 
-    const el = document.getElementById("grafik-tren");
-    if (el?.dataset["ctx"]) {
-      const c = JSON.parse(el.dataset["ctx"]) as { url: string; pasar: Record<string, string>; het: number | null };
-      const draw = async () => {
-        const [{ mount, baseOption, gayaGaris, rp, rpRingkas, warnaPasar, zoom }, doc] = await Promise.all([
-          import("../../lib/charts"),
-          fetch(c.url).then((r) => r.json() as Promise<TrenDoc>),
-        ]);
-        el.classList.remove("grafik-memuat");
-        el.textContent = "";
-        const x = doc.mingguan.minggu;
-        const order = ["4", "3", "1", "2"].filter((k) => doc.mingguan.harga[k]);
-        const base = baseOption();
-        const series = order.map((k) => ({
-          ...gayaGaris,
-          name: c.pasar[k] ?? k,
-          color: warnaPasar(k),
-          data: x.map((d, i) => [d, doc.mingguan.harga[k]?.[i] ?? null]),
-          ...(k === "1" && c.het
-            ? { markLine: { symbol: "none", label: { formatter: "HET" }, data: [{ yAxis: c.het }] } }
-            : {}),
-        }));
-        const start = Math.max(0, 100 - (156 / Math.max(x.length, 1)) * 100); // ±3 tahun terakhir
-        mount(el).setOption({
-          ...base,
-          tooltip: { ...(base["tooltip"] as object), valueFormatter: rp },
-          xAxis: {
-            ...(base["xAxis"] as object),
-            type: "category",
-            boundaryGap: false,
-            axisLabel: { ...((base["xAxis"] as { axisLabel: object }).axisLabel), formatter: (v: string) => tanggalPendek(v) },
-          },
-          yAxis: { ...(base["yAxis"] as object), type: "value", scale: true, axisLabel: { formatter: rpRingkas } },
-          dataZoom: zoom(start),
-          series,
-        });
-      };
-      new IntersectionObserver((entries, obs) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          obs.disconnect();
-          draw().catch(() => (el.textContent = "Gagal memuat grafik."));
-        }
-      }, { rootMargin: "200px" }).observe(el);
+    const data = JSON.parse(document.getElementById("data")!.textContent!) as DataRincian & { nama: string };
+    const kendali = document.getElementById("kendali");
+    if (kendali) {
+      let pasar = data.pasar.find((p) => p.id === 1) ?? data.pasar[0]!;
+      let tahun: Rentang = 1;
+      kendali.hidden = false;
+      kendali.addEventListener("click", (e) => {
+        const b = (e.target as Element).closest("button");
+        if (!b) return;
+        if (b.dataset["tahun"] != null) tahun = Number(b.dataset["tahun"]) as Rentang;
+        else pasar = data.pasar.find((p) => p.id === Number(b.dataset["pasar"])) ?? pasar;
+        for (const t of b.parentElement!.querySelectorAll("button")) t.setAttribute("aria-pressed", String(t === b));
+        const r = rincian(data, pasar, tahun, data.nama);
+        document.getElementById("atas")!.innerHTML = r.atas.value;
+        document.getElementById("grafik")!.innerHTML = r.grafik.value;
+        document.getElementById("bawah")!.innerHTML = r.bawah.value;
+      });
     }
   </script>
 </Base>
