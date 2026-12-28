@@ -1,7 +1,7 @@
 // Potongan HTML yang sama dipakai saat build (set:html) dan di peramban (innerHTML).
 import { angka, tanggalRingkas } from "../format";
 import { html, raw, type Raw } from "../html";
-import { KATA, PANAH, type Ubah } from "../harga";
+import { KATA, PANAH, ubah, ubahPersen, type Ubah } from "../harga";
 import { satuanPanjang } from "../nama";
 import { posisi, warnaDari, type Rentang } from "../skala";
 
@@ -64,6 +64,19 @@ export function selUbah(u: Ubah | null, pct: string): Raw {
   if (!u) return html`<span aria-hidden="true">–</span><span class="sr">belum ada pembanding</span>`;
   if (u.arah === "tetap") return html`Tetap`;
   return html`<span aria-hidden="true">${PANAH[u.arah]} </span><span class="sr">${KATA[u.arah]} </span>${pct}`;
+}
+
+/** Tiga pembanding di bawah grafik: minggu, bulan, dan tahun lalu. */
+export function pembanding(kini: number, minggu: number | null, bulan: number | null, tahun: number | null): Raw {
+  const isi = [
+    ["Minggu lalu", minggu],
+    ["Bulan lalu", bulan],
+    ["Setahun lalu", tahun],
+  ] as const;
+  return html`<ul class="isi banding">${isi.map(
+    ([n, h]) =>
+      html`<li><strong>${ubahPersen(ubah(kini, h))}</strong><span class="lembut">${n}${h == null ? " belum ada data" : html` <span class="sr">Rp</span>${angka(h)}`}</span></li>`,
+  )}</ul>`;
 }
 
 export interface TitikGaris {

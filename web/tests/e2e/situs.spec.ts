@@ -180,6 +180,44 @@ test("cari wilayah membuka halaman provinsi dengan perbandingan nasional", async
   await tanpaLuberHorizontal(page);
 });
 
+test("wilayah: tren harga per bahan, lewat pilihan atau daftar", async ({ page }) => {
+  const errs = pantauGalat(page);
+  const meta = await ambil<Meta>(page, "meta.json");
+  // Wilayah pertama yang dua bahannya punya riwayat penuh: wilayah tertentu bisa kosong di sumber.
+  let kode = "";
+  let dua: string[] = [];
+  for (const w of meta.wilayah.filter((x) => x.is_aktif && x.level === "provinsi")) {
+    const doc = await ambil<WilayahDoc>(page, `wilayah/${w.kode}.json`);
+    const p = doc.pasar.find((x) => x.jenis_pasar_id === 1);
+    const n = (s: (number | null)[] | undefined) => s?.filter((v) => v != null).length ?? 0;
+    dua = p?.terkini.filter((t) => t.is_aktif && t.komoditas_id.startsWith("com_") && n(p.harian.harga[t.komoditas_id]) > 20 && n(p.bulanan.harga[t.komoditas_id]) > 24).map((t) => t.komoditas_id) ?? [];
+    kode = w.kode;
+    if (dua.length > 1) break;
+  }
+  expect(dua.length, "minimal satu provinsi punya dua bahan dengan riwayat").toBeGreaterThan(1);
+  await page.goto(`./wilayah/${kode}/?k=${dua[0]}`);
+  const pilih = page.getByRole("combobox", { name: "Pilih bahan" });
+  await expect(pilih).toHaveValue(dua[0]!);
+  const grafik = page.locator("#grafik .kurva:visible");
+  const titik = async () => Number(await grafik.getAttribute("aria-valuemax"));
+  const setahun = await titik();
+  await page.getByRole("button", { name: /^Sejak \d{4}$/ }).click();
+  await expect.poll(titik).toBeGreaterThan(setahun);
+  await page.getByRole("button", { name: "3 bulan" }).click();
+  await expect(page.locator("#bawah")).toContainText("harga harian");
+  await grafik.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(grafik.locator(".baca p")).toBeVisible();
+  // Memilih dari daftar mengganti grafik, tidak meninggalkan halaman, dan rentangnya tetap.
+  await page.locator(`#semua-bahan a[data-id="${dua[1]}"]`).click();
+  await expect(pilih).toHaveValue(dua[1]!);
+  await expect(page).toHaveURL(new RegExp(`/wilayah/${kode}/`));
+  await expect(page.getByRole("button", { name: "3 bulan" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#tren")).toBeInViewport();
+  await tanpaLuberHorizontal(page);
+  expect(errs).toEqual([]);
+});
+
 test("wilayah tanpa pasar tradisional menyebut jenis pasar yang tampil", async ({ page }) => {
   const meta = await ambil<Meta>(page, "meta.json");
   const w = meta.wilayah.find((x) => !x.jenis_pasar.includes(1));

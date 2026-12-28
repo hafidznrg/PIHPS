@@ -6,7 +6,8 @@ import { namaBahan, namaWilayah } from "./nama";
 import type { DataBeranda } from "./tampil/beranda";
 import type { DataPeta } from "./tampil/peta";
 import type { DataRincian } from "./tampil/rincian";
-import type { Komoditas, Terkini } from "./types";
+import type { DataTren } from "./tampil/tren";
+import type { Komoditas, PasarWilayah, Terkini } from "./types";
 
 const PASAR_TRADISIONAL = 1;
 
@@ -54,6 +55,37 @@ export function dataBeranda(): DataBeranda {
         terkini: t ? { t: t.tanggal, h: t.harga, w: t.harga_7h, y: t.harga_1th } : null,
         seri: minggu.map((x) => m.harga["1"]?.[idx.get(x) ?? -1] ?? null),
       };
+    }),
+  };
+}
+
+/** Riwayat semua bahan di satu wilayah untuk satu jenis pasar. */
+export function dataTren(pasar: PasarWilayah, acuan: string, tempat: string): DataTren {
+  const perId = new Map(pasar.terkini.map((t) => [t.komoditas_id as string, t]));
+  const bulat = (s: (number | null)[] | undefined) => (s ?? []).map((v) => (v == null ? null : Math.round(v)));
+  return {
+    acuan,
+    tempat,
+    hari: pasar.harian.tanggal,
+    bulan: pasar.bulanan.bulan,
+    bahan: daftarBahan().flatMap((k) => {
+      const t = perId.get(k.id);
+      if (!t) return [];
+      return [
+        {
+          id: k.id,
+          nama: namaBahan(k.nama),
+          satuan: k.satuan,
+          t: t.tanggal,
+          h: t.harga,
+          w: t.harga_7h,
+          b: t.harga_30h,
+          y: t.harga_1th,
+          aktif: t.is_aktif,
+          harian: bulat(pasar.harian.harga[k.id]),
+          bulanan: bulat(pasar.bulanan.harga[k.id]),
+        },
+      ];
     }),
   };
 }

@@ -3,11 +3,13 @@ import Base from "../../layouts/Base.astro";
 import { kelompokkan, pembuka } from "../../lib/banding";
 import { getMeta, getWilayah, komoditasMap } from "../../lib/data";
 import { persen, tanggalBiasa } from "../../lib/format";
-import { daftarBahan } from "../../lib/muat";
+import { pilihBawaan } from "../../lib/harga";
+import { daftarBahan, dataTren } from "../../lib/muat";
 import { namaBahan, namaWilayah, satuanPanjang } from "../../lib/nama";
 import { rentangPersen } from "../../lib/skala";
 import { baris, daftar, garisTitik, pemilih } from "../../lib/tampil/komponen";
-import { bahanHref, href, wilayahHref } from "../../lib/url";
+import { rentangAda, rentangBawaan, tahunAwal, tren } from "../../lib/tampil/tren";
+import { BASE, bahanHref, href, jsonAman, wilayahHref } from "../../lib/url";
 import type { Terkini } from "../../lib/types";
 
 export function getStaticPaths() {
@@ -62,6 +64,14 @@ const titik =
       )
     : null;
 
+// Tren: dibuka pada bahan yang paling berubah minggu ini di wilayah ini.
+const data = pasar && rows.length ? dataTren(pasar, tglAcuan, `${lokasi}, ${pasarNama}`) : null;
+const idAwal = pilihBawaan(rows.map((t) => ({ id: t.komoditas_id, aktif: t.is_aktif, harga: t.harga, lalu: t.harga_7h })));
+const bahanAwal = data?.bahan.find((b) => b.id === idAwal);
+const ada = data && bahanAwal ? rentangAda(data, bahanAwal) : [];
+const rentangAwal = rentangBawaan(ada);
+const isiTren = data && bahanAwal ? tren(data, bahanAwal, rentangAwal, BASE) : null;
+
 const br = (t: Terkini, kanan?: string) =>
   baris({
     nama: nm(t.komoditas_id),
@@ -70,6 +80,8 @@ const br = (t: Terkini, kanan?: string) =>
     tanggal: t.tanggal !== tglAcuan ? t.tanggal : null,
     acuan: tglAcuan,
     kanan,
+    id: t.komoditas_id,
+    terpilih: t.komoditas_id === idAwal,
   });
 const selisih = (t: Terkini) => persen(Math.abs(t.selisih_pct_nasional!), { tanda: false });
 const kelompok = [
@@ -103,13 +115,34 @@ const satuanSet = new Set(rows.map((t) => satuanPanjang(map.get(t.komoditas_id)?
         {terakhir ? `Belum ada harga baru di sini. Data terakhir ${tanggalBiasa(terakhir)}.` : "Belum ada data harga untuk wilayah ini."}
       </p>
     )}
+    {pasar && pasar.jenis_pasar_id !== 1 && (
+      <p class="pengantar lembut">Belum ada data pasar tradisional di sini. Yang tampil: {pasarNama}.</p>
+    )}
     {titik && <Fragment set:html={titik.value} />}
   </div>
-  <div class="tanah lebar-atas">
-    <div class="isi">
-      {pasar && pasar.jenis_pasar_id !== 1 && (
-        <p class="pengantar">Belum ada data pasar tradisional di sini. Yang tampil: {pasarNama}.</p>
-      )}
+  {data && bahanAwal && isiTren && (
+    <section id="tren" class="tren" aria-labelledby="judul-tren">
+      <div class="isi">
+        <h2 id="judul-tren" class="sr">Tren harga di {lokasi}</h2>
+        <p class="nama-bahan" id="nama-bahan">{bahanAwal.nama}</p>
+        <select id="pilih-bahan" class="nama-bahan" aria-label="Pilih bahan" autocomplete="off" hidden>
+          {data.bahan.map((b) => <option value={b.id} selected={b === bahanAwal}>{b.nama}</option>)}
+        </select>
+        <div class="atas" id="atas" set:html={isiTren.atas.value} />
+        <div class="kendali" id="kendali" hidden>
+          <div class="pilihan" role="group" aria-label="Rentang waktu">
+            {([["bulan3", "3 bulan"], ["tahun1", "1 tahun"], ["semua", `Sejak ${tahunAwal(data, bahanAwal)}`]] as const).map(([v, t]) => (
+              <button type="button" data-rentang={v} aria-pressed={v === rentangAwal ? "true" : "false"} hidden={!ada.includes(v)}>{t}</button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div class="cakrawala" id="grafik" set:html={isiTren.grafik.value} />
+      <div class="tanah dasar-grafik" id="bawah" aria-live="polite" set:html={isiTren.bawah.value} />
+    </section>
+  )}
+  <div class={data ? "tanah" : "tanah lebar-atas"}>
+    <div class="isi" id="semua-bahan">
       {kelompok.map((x) => (
         <section class="kelompok">
           <h2>{x.judul}</h2>
@@ -120,4 +153,78 @@ const satuanSet = new Set(rows.map((t) => satuanPanjang(map.get(t.komoditas_id)?
       {rows.length > 0 && <p class="lembut catatan">Harga per {satuanSet.size === 1 ? [...satuanSet][0] : "satuan"} di {pasarNama}.</p>}
     </div>
   </div>
+  {data && <script type="application/json" id="data" set:html={jsonAman(data)} />}
+  <script>
+    import { rentangAda, rentangBawaan, tahunAwal, tren, type DataTren, type RentangTren } from "../../lib/tampil/tren";
+
+    const sumber = document.getElementById("data");
+    if (sumber) {
+      const data = JSON.parse(sumber.textContent!) as DataTren;
+      const base = document.body.dataset["base"]!;
+      const bagian = document.getElementById("tren")!;
+      const pilih = document.getElementById("pilih-bahan") as HTMLSelectElement;
+      const kendali = document.getElementById("kendali")!;
+      const daftar = document.getElementById("semua-bahan")!;
+      const tombol = [...kendali.querySelectorAll<HTMLButtonElement>("button")];
+      const bawaan = pilih.value;
+      let bahan = data.bahan.find((b) => b.id === bawaan)!;
+      // Rentang pilihan pembaca diingat walau bahan di antaranya tidak punya datanya.
+      let mau: RentangTren = "tahun1";
+
+      function gambar() {
+        const ada = rentangAda(data, bahan);
+        const r = ada.includes(mau) ? mau : rentangBawaan(ada);
+        for (const t of tombol) {
+          const v = t.dataset["rentang"] as RentangTren;
+          t.hidden = !ada.includes(v);
+          t.setAttribute("aria-pressed", String(v === r));
+          if (v === "semua") t.textContent = `Sejak ${tahunAwal(data, bahan)}`;
+        }
+        const isi = tren(data, bahan, r, base);
+        document.getElementById("atas")!.innerHTML = isi.atas.value;
+        document.getElementById("grafik")!.innerHTML = isi.grafik.value;
+        document.getElementById("bawah")!.innerHTML = isi.bawah.value;
+      }
+
+      function ganti(id: string): boolean {
+        const b = data.bahan.find((x) => x.id === id);
+        if (!b) return false;
+        bahan = b;
+        pilih.value = id;
+        for (const a of daftar.querySelectorAll<HTMLAnchorElement>("a[data-id]")) {
+          const on = a.dataset["id"] === id;
+          a.classList.toggle("on", on);
+          if (on) a.setAttribute("aria-current", "true");
+          else a.removeAttribute("aria-current");
+        }
+        gambar();
+        return true;
+      }
+      const catat = () => history.replaceState(null, "", bahan.id === bawaan ? location.pathname : `?k=${bahan.id}`);
+
+      document.getElementById("nama-bahan")!.hidden = true;
+      pilih.hidden = false;
+      kendali.hidden = false;
+      pilih.addEventListener("change", () => {
+        if (ganti(pilih.value)) catat();
+      });
+      kendali.addEventListener("click", (e) => {
+        const b = (e.target as Element).closest("button");
+        if (!b) return;
+        mau = b.dataset["rentang"] as RentangTren;
+        gambar();
+      });
+      daftar.addEventListener("click", (e) => {
+        const a = (e.target as Element).closest<HTMLAnchorElement>("a[data-id]");
+        if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !ganti(a.dataset["id"]!)) return;
+        e.preventDefault();
+        catat();
+        const halus = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+        bagian.scrollIntoView({ behavior: halus ? "smooth" : "auto" });
+        pilih.focus({ preventScroll: true });
+      });
+      const k = new URLSearchParams(location.search).get("k");
+      if (k) ganti(k);
+    }
+  </script>
 </Base>

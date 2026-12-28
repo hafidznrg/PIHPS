@@ -232,8 +232,17 @@ a.baris:hover > span, .baris.on > span, .baris.on > b { text-decoration: underli
 }
 
 /* wilayah */
-.puncak + .titik { margin-top: 72px; }
+.puncak + .titik, .pengantar + .titik { margin-top: 72px; }
 .wilayah-puncak .ubah { max-width: 17em; }
+.tren { padding-top: 64px; scroll-margin-top: -24px; }
+.nama-bahan { display: block; width: fit-content; max-width: 100%; min-height: 44px; font-size: var(--t-judul); line-height: 44px; letter-spacing: -0.02em; }
+select.nama-bahan {
+  appearance: none; field-sizing: content; border: 0; border-radius: 0; color: inherit; font-family: inherit; font-weight: 400; cursor: pointer; padding-right: 26px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='none' stroke='%232a1512' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6l6 6 6-6'/%3E%3C/svg%3E") right 60% / 18px no-repeat;
+}
+select.nama-bahan:hover { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 6px; }
+.nama-bahan option { font-size: var(--t-isi); background: var(--kertas); color: var(--tinta); }
+.tren .atas .taut { display: inline-flex; align-items: center; min-height: 44px; }
 .lebar-atas { margin-top: 64px; padding-top: 24px; }
 .kelompok h2 { padding: 40px 0 16px; }
 .tanah .kelompok:first-child h2 { padding-top: 16px; }
