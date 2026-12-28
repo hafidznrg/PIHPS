@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from pihps.client import PihpsClient, PihpsError
+from pihps.client import PihpsClient, PihpsError, describe_body
 from pihps.extract import (
     Extractor,
     LocalSink,
@@ -351,6 +351,38 @@ def test_client_retries_error_page(monkeypatch, bad):
     client = PihpsClient(min_interval=0, transport=httpx.MockTransport(lambda r: next(responses)))
     assert client.fetch("GetGridDataDaerah").body == GRID
     assert client.n_requests == 2
+
+
+def test_error_page_title_and_text_are_reported(monkeypatch):
+    monkeypatch.setattr("pihps.client.time.sleep", lambda s: None)
+    page = (
+        b"<!-- saved from url=(0014)about:internet -->\r\n<!DOCTYPE HTML PUBLIC "
+        b'"-//W3C//DTD HTML 4.01 Transitional//EN">\r\n<html><head><title>Akses\r\n Ditolak</title>'
+        b"<style>p{color:red}</style><script>var x = '<p>rahasia</p>';</script></head>"
+        b"<body><p>Permintaan &amp; alamat Anda <b>diblokir</b>.</p>\r\n<p>ID: 42</p></body></html>"
+    )
+    client = PihpsClient(
+        min_interval=0,
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, content=page)),
+    )
+    with pytest.raises(PihpsError) as ei:
+        client.fetch("GetGridDataDaerah")
+    msg = str(ei.value)
+    assert "judul='Akses Ditolak'" in msg
+    assert "teks='Permintaan & alamat Anda diblokir . ID: 42'" in msg
+    assert "rahasia" not in msg and "color" not in msg and "\n" not in msg
+    assert client.n_requests == 4  # retry tidak berubah
+
+
+def test_describe_body_fallback_and_limit():
+    assert describe_body(b"") == "b''"
+    assert describe_body(b"Service Unavailable") == "b'Service Unavailable'"
+    # halaman tanpa teks: awal byte-nya tetap terlihat
+    assert "iframe" in describe_body(b'<html><iframe src="/blok"></iframe></html>')
+    assert "script" in describe_body(b"<script>tidak ditutup")
+    assert describe_body(b"<![" + b"\xff" * 5)
+    panjang = describe_body(b"<p>" + b"a" * 5000 + b"</p>")
+    assert "a" * 500 + "…" in panjang and len(panjang) < 600
 
 
 # ------------------------------------------- silent failure: rasio gagal + kosong

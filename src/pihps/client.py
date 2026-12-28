@@ -11,6 +11,7 @@ import logging
 import time
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from html.parser import HTMLParser
 from typing import Any
 
 import httpx
@@ -38,6 +39,55 @@ class PihpsError(RuntimeError):
 # 3xx: endpoint ini tidak pernah redirect saat sehat; saat terganggu server mengalihkan ke
 # halaman error (terlihat Des 2026), jadi layak dicoba lagi. 4xx selain 429 tetap langsung gagal.
 _RETRYABLE_STATUS = (301, 302, 303, 307, 308, 429, 500, 502, 503, 504)
+
+
+_MAX_ERROR_TEXT = 500
+
+
+class _PageText(HTMLParser):
+    """Ambil judul dan teks yang terbaca dari halaman HTML (tanpa script, style, komentar)."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.title: list[str] = []
+        self.text: list[str] = []
+        self._in: str | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in ("title", "script", "style"):
+            self._in = tag
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == self._in:
+            self._in = None
+
+    def handle_data(self, data: str) -> None:
+        if self._in == "title":
+            self.title.append(data)
+        elif self._in is None:
+            self.text.append(data)
+
+
+def describe_body(body: bytes) -> str:
+    """Ringkasan satu baris dari respons yang bukan JSON, untuk log dan manifest.
+
+    Halaman HTML diringkas jadi judul dan teksnya, supaya pesan server (gangguan, pemblokiran)
+    terbaca. Selain itu, atau bila halamannya tidak berteks, awal byte-nya ditampilkan.
+    """
+    if b"<" in body:
+        page = _PageText()
+        try:
+            page.feed(body.decode("utf-8", errors="replace"))
+            page.close()
+        except (AssertionError, ValueError):
+            pass  # HTML cacat: pakai yang sudah terbaca, jangan mengganggu retry
+        title = " ".join(" ".join(page.title).split())
+        text = " ".join(" ".join(page.text).split())
+        if title or text:
+            if len(text) > _MAX_ERROR_TEXT:
+                text = text[:_MAX_ERROR_TEXT] + "…"
+            return f"halaman HTML {len(body)} B, judul={title!r}, teks={text!r}"
+    return repr(body[:_MAX_ERROR_TEXT])
 
 
 @dataclass(frozen=True)
@@ -129,7 +179,7 @@ class PihpsClient:
                     payload = json.loads(body)
                 except ValueError as exc:
                     raise PihpsError(
-                        f"Respons {endpoint} bukan JSON: {body[:200]!r}",
+                        f"Respons {endpoint} bukan JSON: {describe_body(body)}",
                         status_code=resp.status_code,
                         url=full_url,
                         retryable=True,  # halaman HTML gangguan dengan status 200
