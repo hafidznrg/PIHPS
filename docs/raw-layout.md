@@ -70,6 +70,7 @@ Ambang rasio diatur dengan `--max-empty-ratio` (default 0,10 untuk run harian; b
 0,5 karena tahun-tahun awal memang jarang datanya). Nilainya tercatat di `params` manifest.
 
 **Server terganggu**: tiap request dicoba 4 kali (3xx, 429, 5xx, koneksi putus, halaman HTML).
+Judul dan teks halaman HTML itu dicatat di log dan di kolom `error` manifest.
 Setelah `--max-consecutive-failures` (default 10) gagal berturut-turut, run menunggu 5, lalu 15,
 lalu 30 menit dan melanjutkan. Di akhir run, request yang masih gagal diulang satu putaran. Daftar
 provinsi/kab-kota diulang langsung; bila tetap gagal, run berstatus gagal.
