@@ -7,8 +7,11 @@ from pathlib import Path
 import httpx
 import pytest
 
-from pihps.client import PihpsClient, PihpsError, describe_body
+from pihps.client import PihpsBlocked, PihpsClient, PihpsError, describe_body, rejection
 from pihps.extract import (
+    EXPECTED_REGENCIES,
+    PER_KOMODITAS,
+    PER_WILAYAH,
     Extractor,
     LocalSink,
     RunParams,
@@ -149,6 +152,7 @@ def run_extractor(tmp_path, handler, *, expected_regencies=None, **params):
         end=date(2026, 11, 1),
         price_types=[1, 2],
         levels=["nasional", "provinsi", "kabkota"],
+        per=PER_WILAYAH,
     )
     defaults.update(params)
     client = PihpsClient(min_interval=0, max_retries=1, transport=httpx.MockTransport(handler))
@@ -475,7 +479,9 @@ def test_circuit_breaker_aborts_after_consecutive_failures(tmp_path):
         fail={("GetGridDataDaerah", "")} | {("GetGridDataDaerah", p) for p in PROV_IDS}
     )
     client = PihpsClient(min_interval=0, max_retries=1, transport=httpx.MockTransport(handler))
-    params = RunParams(date(2026, 10, 26), date(2026, 11, 1), [1], ["nasional", "provinsi"])
+    params = RunParams(
+        date(2026, 10, 26), date(2026, 11, 1), [1], ["nasional", "provinsi"], PER_WILAYAH
+    )
     m = Extractor(
         client, LocalSink(tmp_path), params, RUN_ID, INGEST, max_consecutive_failures=5
     ).run()
@@ -492,7 +498,9 @@ def test_circuit_breaker_aborts_after_consecutive_failures(tmp_path):
 def test_circuit_breaker_resets_on_success(tmp_path):
     handler, _ = make_server(fail={("GetGridDataDaerah", p) for p in PROV_IDS[:2]})
     client = PihpsClient(min_interval=0, max_retries=1, transport=httpx.MockTransport(handler))
-    params = RunParams(date(2026, 10, 26), date(2026, 11, 1), [1], ["nasional", "provinsi"])
+    params = RunParams(
+        date(2026, 10, 26), date(2026, 11, 1), [1], ["nasional", "provinsi"], PER_WILAYAH
+    )
     m = Extractor(
         client, LocalSink(tmp_path), params, RUN_ID, INGEST, max_consecutive_failures=3
     ).run()
@@ -503,7 +511,9 @@ def test_circuit_breaker_resets_on_success(tmp_path):
 def test_max_empty_ratio_is_configurable(tmp_path):
     handler, _ = make_server(empty=set(PROV_IDS[:4]))  # 4/35 = 11,4%
     client = PihpsClient(min_interval=0, max_retries=1, transport=httpx.MockTransport(handler))
-    params = RunParams(date(2026, 10, 26), date(2026, 11, 1), [1], ["nasional", "provinsi"])
+    params = RunParams(
+        date(2026, 10, 26), date(2026, 11, 1), [1], ["nasional", "provinsi"], PER_WILAYAH
+    )
     m = Extractor(client, LocalSink(tmp_path), params, RUN_ID, INGEST, max_empty_ratio=0.5).run()
     assert m["status"] == "success"
     assert m["params"]["max_empty_ratio"] == 0.5
@@ -532,7 +542,7 @@ def outage(handler, down):
 
 def make_extractor(tmp_path, handler, levels=("nasional", "provinsi"), **kw):
     client = PihpsClient(min_interval=0, max_retries=1, transport=httpx.MockTransport(handler))
-    params = RunParams(date(2026, 10, 26), date(2026, 11, 1), [1], list(levels))
+    params = RunParams(date(2026, 10, 26), date(2026, 11, 1), [1], list(levels), PER_WILAYAH)
     kw.setdefault("expected_regencies", {1: 3})
     return Extractor(client, LocalSink(tmp_path), params, RUN_ID, INGEST, **kw)
 
@@ -644,3 +654,216 @@ def test_checkpoint_failure_does_not_stop_run(tmp_path):
 
     ext.sink.put_json = broken
     assert ext.run()["status"] == "success"
+
+
+# ------------------------------------------------------------------ penolakan BI
+BLOCKED = (
+    b"<html><head><title>Bank Indonesia</title></head><body>Akses Ditolak URL yang Anda minta "
+    b"ditolak. Support ID Anda adalah: <b>9381093393572033964</b> The requested URL was rejected. "
+    b"Your support ID is: 9381093393572033964</body></html>"
+)
+
+
+def test_rejection_page_is_not_retried():
+    client = PihpsClient(
+        min_interval=0,
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, content=BLOCKED)),
+    )
+    with pytest.raises(PihpsBlocked, match="Support ID 9381093393572033964"):
+        client.fetch("GetRefPriceType")
+    assert client.n_requests == 1
+    assert rejection(b"<html>gangguan sementara</html>") is None
+
+
+@pytest.mark.parametrize("per", [PER_KOMODITAS, PER_WILAYAH])
+@pytest.mark.parametrize("after", [0, 6])
+def test_block_stops_run_at_first_rejection(tmp_path, sleeps, per, after):
+    from pihps.extract import format_report
+
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if len(calls) > after:
+            return httpx.Response(200, content=BLOCKED)
+        return komoditas_server()(request)
+
+    client = PihpsClient(min_interval=0, transport=httpx.MockTransport(handler))
+    params = RunParams(date(2026, 10, 26), date(2026, 11, 1), [1], ["nasional", "provinsi"], per)
+    m = Extractor(
+        client,
+        LocalSink(tmp_path),
+        params,
+        RUN_ID,
+        INGEST,
+        outage_pauses_s=(300.0,),
+        retry_wait_s=60.0,
+    ).run()
+    assert len(calls) == after + 1  # satu penolakan, lalu berhenti
+    assert sleeps == []  # tidak menunggu lalu mencoba lagi
+    s = m["summary"]
+    assert (m["status"], s["aborted"], s["blocked"]) == ("failed", True, True)
+    assert s["succeeded"] == after
+    assert m["silent_failures"] == []  # penyebabnya jelas, jangan ditambah alarm turunan
+    assert "Diblokir BI" in format_report(m, "x").splitlines()[1]
+
+
+# ----------------------------------------------------------------- per komoditas
+N_COMCATS = 31
+
+
+def komoditas_server(*, missing=(), extra=(), fail=()):
+    """Server per komoditas: 34 provinsi, 2 kab/kota di Jawa Barat dan 1 di DKI."""
+    provinces = json.loads(PROVINCES)["data"]
+    regs = {12: ["Kota Bandung", "Kota Bogor", *extra], 13: ["Kota Jakarta Pusat"]}
+    refs, _ = make_server()
+    failing = list(fail)
+
+    def handler(request):
+        q = request.url.params
+        if not request.url.path.endswith("GetGridDataKomoditas"):
+            return refs(request)
+        if q["comcat_id"] in failing:
+            failing.remove(q["comcat_id"])
+            return httpx.Response(503)
+        rows = [{"no": "I", "name": "Semua Provinsi", "level": 0}]
+        for p in provinces:
+            rows.append({"no": "I", "name": p["name"], "level": 1})
+            if q["showKota"] == "true":
+                rows += [{"no": 1, "name": n, "level": 2} for n in regs.get(p["id"], [])]
+        for r in rows:
+            r["26/10/2026"] = "-" if r["name"] in missing else "16,450"
+        return httpx.Response(200, json={"data": rows})
+
+    return handler
+
+
+def run_komoditas(tmp_path, handler, **kw):
+    calls = []
+
+    def recorded(request):
+        calls.append(request)
+        return handler(request)
+
+    client = PihpsClient(min_interval=0, max_retries=1, transport=httpx.MockTransport(recorded))
+    levels = kw.pop("levels", ["nasional", "provinsi", "kabkota"])
+    params = RunParams(
+        kw.pop("start", date(2026, 10, 1)),
+        kw.pop("end", date(2026, 10, 31)),
+        kw.pop("price_types", [1]),
+        levels,
+    )
+    kw.setdefault("expected_regencies", {1: 3, 2: 3})
+    m = Extractor(client, LocalSink(tmp_path), params, RUN_ID, INGEST, **kw).run()
+    return m, calls
+
+
+def test_per_commodity_run(tmp_path):
+    m, calls = run_komoditas(tmp_path, komoditas_server(), price_types=[1, 2])
+    assert m["status"] == "success", m["silent_failures"]
+    assert m["params"]["per"] == PER_KOMODITAS
+    assert len(calls) == m["summary"]["requests_total"] == 3 + 2 * N_COMCATS
+    grids = [f for f in m["files"] if f["endpoint"] == "GetGridDataKomoditas"]
+    assert m["summary"]["grid_requests"] == len(grids) == 2 * N_COMCATS
+    assert all("," not in f["params"]["comcat_id"] for f in grids)  # server menggabungkannya
+    f = next(f for f in grids if f["level_id"] == "com_1" and f["jenis_pasar"] == "pasar_modern")
+    assert f["path"] == (
+        "raw/pihps/endpoint=grid_komoditas/jenis_pasar=pasar_modern/ingest_date=2026-11-01/"
+        f"run_id={RUN_ID}/komoditas=com_1.json.gz"
+    )
+    assert (tmp_path / f["path"]).exists()
+    assert m["summary"]["regencies_by_price_type"] == {"pasar_tradisional": 3, "pasar_modern": 3}
+    assert m["summary"]["empty_or_failed_ratio"] == 0
+
+
+def test_full_weekly_run_stays_small(tmp_path):
+    """Janji ke BI: satu run penuh 4 jenis pasar, 31 hari = 127 request."""
+    m, calls = run_komoditas(
+        tmp_path, komoditas_server(), price_types=[1, 2, 3, 4], expected_regencies={}
+    )
+    assert m["status"] == "success"
+    assert len(calls) == 3 + 4 * N_COMCATS == 127
+
+
+@pytest.mark.parametrize(("price_type", "status"), [(1, "failed"), (2, "success")])
+def test_missing_regions_counted_from_response(tmp_path, price_type, status):
+    # 4 dari 37 wilayah (34 provinsi + 3 kab/kota) tanpa harga = 10,8%
+    server = komoditas_server(missing=("Aceh", "Banten", "Bali", "Kota Bogor"))
+    m, _ = run_komoditas(tmp_path, server, price_types=[price_type])
+    assert m["status"] == status
+    [item] = m["silent_failures"] if status == "failed" else m["empty_warnings"]
+    assert "4 dari 37 wilayah tanpa harga" in item["reason"]
+    assert m["summary"]["grid_empty_by_level"] == {"nasional": 0, "provinsi": 3, "kabkota": 1}
+
+
+def test_few_missing_regions_is_success(tmp_path):
+    m, _ = run_komoditas(tmp_path, komoditas_server(missing=("Aceh",)))
+    assert m["status"] == "success"
+    assert m["summary"]["grid_empty_by_level"]["provinsi"] == 1
+
+
+def test_missing_national_price_is_silent_failure(tmp_path):
+    m, _ = run_komoditas(tmp_path, komoditas_server(missing=("Semua Provinsi",)))
+    assert m["status"] == "failed"
+    assert "nasional" in m["silent_failures"][0]["check"]
+
+
+def test_shrunken_regency_coverage_fails(tmp_path):
+    m, _ = run_komoditas(tmp_path, komoditas_server(), expected_regencies=EXPECTED_REGENCIES)
+    assert m["status"] == "failed"
+    assert "107 dari 144 wilayah tanpa harga" in m["silent_failures"][0]["reason"]
+
+
+def test_province_level_only_skips_regencies(tmp_path):
+    m, calls = run_komoditas(tmp_path, komoditas_server(), levels=["nasional", "provinsi"])
+    assert m["status"] == "success"
+    grid = [r for r in calls if r.url.path.endswith("GetGridDataKomoditas")]
+    assert {r.url.params["showKota"] for r in grid} == {"false"}
+
+
+def test_unknown_regency_triggers_one_reference_request(tmp_path):
+    m, calls = run_komoditas(
+        tmp_path, komoditas_server(extra=("Kota Baru",)), expected_regencies={1: 4}
+    )
+    refs = [r for r in calls if r.url.path.endswith("GetRefRegency")]
+    assert [(r.url.params["price_type_id"], r.url.params["ref_prov_id"]) for r in refs] == [
+        ("1", "12")
+    ]
+    assert m["status"] == "success"
+    assert any("kota baru" in w for w in m["warnings"])
+
+
+def test_refresh_regencies_covers_all_provinces(tmp_path):
+    m, calls = run_komoditas(tmp_path, komoditas_server(), refresh_regencies=True)
+    assert sum(r.url.path.endswith("GetRefRegency") for r in calls) == 34
+    assert m["status"] == "success"
+
+
+def test_recovered_commodity_counts_toward_coverage(tmp_path, sleeps):
+    m, _ = run_komoditas(tmp_path, komoditas_server(fail=("com_1", "cat_2")))
+    assert m["status"] == "success"
+    assert m["summary"]["recovered"] == 2
+
+
+def test_short_commodity_list_fails_run(tmp_path):
+    server = komoditas_server()
+
+    def handler(request):
+        if request.url.path.endswith("GetRefCommodityAndCategory"):
+            data = json.loads(COMMODITIES)["data"][:5]
+            return httpx.Response(200, json={"data": data})
+        return server(request)
+
+    m, _ = run_komoditas(tmp_path, handler)
+    assert m["status"] == "failed"
+    assert "5 komoditas & kategori, seharusnya 31" in m["silent_failures"][0]["reason"]
+
+
+def test_per_commodity_long_range_split_per_month(tmp_path):
+    m, calls = run_komoditas(
+        tmp_path, komoditas_server(), start=date(2026, 9, 1), end=date(2026, 10, 31)
+    )
+    assert len(calls) == 3 + 2 * N_COMCATS
+    paths = {f["path"] for f in m["files"]}
+    assert len(paths) == len(m["files"])
+    assert any(p.endswith("komoditas=com_1_20260901-20260930.json.gz") for p in paths)
