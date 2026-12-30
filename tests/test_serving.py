@@ -1,6 +1,7 @@
 import json
 from datetime import date
 
+import duckdb
 import pytest
 from raw_factory import build_demo_raw
 
@@ -172,6 +173,50 @@ def test_lasting_coverage_change_is_accepted_but_not_compared(serving_parsial):
         assert t["tanggal"] == "2026-10-30"
         assert t["harga_7h"] is not None and t["harga_30h"] is not None  # sama-sama 2 provinsi
         assert t["harga_1th"] is None and t["perubahan_pct_1th"] is None  # dulu 6 provinsi
+
+
+def test_national_price_containing_regional_typo_is_held_back(tmp_path):
+    """Kasus nyata 30 Des 2026, beras super I: Kab. Nunukan 58.050 (biasanya 17.300) mengangkat
+    provinsinya ke 31.750 dan nasional ke 18.700 (+2,5%, padahal +-0,4%)."""
+    nama = "Beras Kualitas Super I"
+    build_demo_raw(
+        tmp_path / "raw",
+        start=date(2026, 9, 1),
+        end=END,
+        tetap={
+            ("kab-27", nama): (17_300, {END: 58_050}),
+            ("prov-12", nama): (18_100, {END: 31_750}),
+            ("nasional", nama): (18_250, {date(2026, 10, 29): 18_300, END: 18_700}),
+        },
+    )
+    res = dbt_build(tmp_path / "raw", tmp_path / "out", tmp_path / "pihps.duckdb")
+    assert res.success, res.errors
+    export(tmp_path / "pihps.duckdb", tmp_path / "out")
+
+    con = duckdb.connect(str(tmp_path / "pihps.duckdb"))
+    fakta = con.execute(
+        """select kode_wilayah, harga, alasan_outlier from fct_harga_harian
+           where komoditas_id = 'com_5' and jenis_pasar_id = 1 and tanggal = ?
+             and kode_wilayah in ('kab-27', 'prov-12', 'nasional') order by 1""",
+        [END],
+    ).fetchall()
+    con.close()
+    # angka BI di marts tetap apa adanya; nasional sendiri tidak ditandai
+    assert fakta == [
+        ("kab-27", 58_050, "menyimpang"),
+        ("nasional", 18_700, None),
+        ("prov-12", 31_750, "terbawa"),
+    ]
+
+    root = tmp_path / "out/serving"
+    nas = _pasar(root, "nasional", 1)
+    terkini = {t["komoditas_id"]: t for t in nas["terkini"]}
+    beras = terkini["com_5"]
+    assert (beras["tanggal"], beras["harga"], beras["harga_7h"]) == ("2026-10-29", 18_300, 18_250)
+    assert beras["perubahan_pct_7h"] == pytest.approx(0.27)
+    assert nas["harian"]["harga"]["com_5"][-1] is None
+    # bahan lain tidak ikut mundur
+    assert terkini["com_3"]["tanggal"] == load(root, "meta.json")["tanggal_acuan"] == "2026-10-30"
 
 
 def test_peta_and_tren(serving):

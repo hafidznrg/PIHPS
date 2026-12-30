@@ -29,6 +29,12 @@ describe("perubahan harga", () => {
     expect(kalimatCakupan(c)).toContain("34 provinsi per 23 Desember 2026. Data 25 Desember 2026 belum dipakai karena baru ada dari 8 provinsi.");
     expect(kalimatCakupan({ ...c, tanggal_terbaru: c.tanggal })).not.toContain("belum dipakai");
     expect(kalimatCakupan(undefined)).toBe("");
+    expect(kalimatCakupan(c, c.tanggal)).toBe(kalimatCakupan(c));
+    // harga bahan ini ditahan: cakupan tanggal yang lebih baru bukan miliknya
+    const ditahan = kalimatCakupan(c, "2026-12-22");
+    expect(ditahan).toContain("per 22 Desember 2026");
+    expect(ditahan).toContain("salah input");
+    expect(ditahan).not.toContain("34 provinsi");
   });
   it("rantai pasok: judul mengikuti arah, batang ditumpuk hanya bila tidak pernah turun", () => {
     const m = (...h: number[]) => h.map((harga, i) => ({ nama: `m${i}`, harga, tanggal: "2026-12-01" }));
