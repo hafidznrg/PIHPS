@@ -1,6 +1,6 @@
 # Rencana Project PIHPS Harga Pangan
 
-_Dokumen hidup. Terakhir diperbarui: 30 Des 2026 (extract pindah ke VPS Jakarta). Perbarui bagian **Status** dan **Log keputusan**
+_Dokumen hidup. Terakhir diperbarui: 30 Des 2026 (angka nasional yang memuat salah input daerah ditahan). Perbarui bagian **Status** dan **Log keputusan**
 setiap kali fase selesai atau keputusan berubah._
 
 ## Ringkasan
@@ -288,3 +288,4 @@ kasus GitHub menonaktifkan cron setelah 60 hari tanpa aktivitas repo.
 | 30 Des 2026 | Spanduk situs mengukur umur harga (tanggal acuan), bukan umur build | Saat extract gagal, transform & web tetap membangun ulang, sehingga spanduk lama tidak pernah muncul walau harganya basi (28-30 Des) |
 | 30 Des 2026 | Extract mingguan pindah ke cron VPS Jakarta milik pemilik (`ops/vps-extract`), menulis langsung ke R2; workflow `extract` tinggal manual | Diputuskan pemilik project. VPS diterima API PIHPS (diuji 30 Des), runner GitHub ditolak. User-Agent tetap jujur dan bebannya tetap 127 request/minggu. Bukan self-hosted runner karena repo publik. Bila VPS ditolak juga, tidak berpindah IP lagi (JISDOR memakai IP yang sama) |
 | 30 Des 2026 | `transform` punya jadwal sendiri (Minggu 18.17 WIB), tidak dipicu dari VPS | VPS tidak perlu menyimpan token GitHub. Konsekuensi: VPS yang mati terlihat dari umur data, bukan umur build |
+| 30 Des 2026 | Situs menahan angka nasional yang memuat rata-rata provinsi ber-outlier dan memakai angka bersih terakhir beserta tanggalnya (`srv_harga_bersih`); tanpa ambang, tanpa perubahan kontrak, angka BI di marts tetap | Salah input di Kab. Nunukan membuat beras super I tampil +2,5%, padahal ±0,4%. Sejak 2017: 524 dari 300.901 angka nasional (0,17%), geseran median ±1,4%, terbesar 6,5%; 16 dari 60.562 rata-rata mingguan hilang. Ambang geseran ditolak karena median ikut tercemar pada salah input yang lama (Sep–Okt 2021, 22 hari). Salah input kab/kota yang tidak menggeser provinsinya dibiarkan: pengaruhnya ke nasional paling besar 0,13% |
