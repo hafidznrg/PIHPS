@@ -124,4 +124,5 @@ dipakai dan yang ditahan.
 | `assert_wilayah_terpetakan` | warn | nama wilayah baru tanpa id; harganya belum ikut ke staging |
 | `kabkota_terpetakan_ke_bps` | warn | kab/kota PIHPS baru, perlu baris seed |
 
-Tes `warn` tidak menghentikan publish, tetapi jumlahnya masuk ringkasan Telegram & step summary.
+Tes `warn` tidak menghentikan publish. Peringatan yang bertambah dikirim ke Telegram, kecuali harga
+janggal yang disebut di kabar mingguan (`pihps.kabar`); semuanya tercatat di step summary.

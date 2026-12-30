@@ -47,7 +47,8 @@ gratis. Atribusi data selalu ke "PIHPS Nasional – Bank Indonesia".
 - `src/pihps/client.py` — client API PIHPS
 - `src/pihps/parse.py` — format lebar → baris panjang
 - `src/pihps/storage.py` — akses R2
-- `src/pihps/notify.py` — Telegram
+- `src/pihps/notify.py` — Telegram; `src/pihps/pesan.py` — isi semua pesan; `src/pihps/kabar.py` —
+  kabar harga mingguan setelah situs terbit
 - `src/pihps/probe.py`, `src/pihps/extract.py` — entry point
 - `src/pihps/transform.py`, `src/pihps/freshness.py` — transformasi (dbt) & freshness check
 - `src/pihps/serving.py` + `src/pihps/serving_schemas/` — serving layer JSON berkontrak untuk web
