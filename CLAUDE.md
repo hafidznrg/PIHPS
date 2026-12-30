@@ -55,6 +55,12 @@ gratis. Atribusi data selalu ke "PIHPS Nasional – Bank Indonesia".
 - `docs/PLAN.md` — rencana hidup; perbarui saat status atau keputusan berubah
 - `docs/api-notes.md`, `docs/raw-layout.md` — referensi teknis
 
+## Extract di VPS
+
+Extract mingguan berjalan lewat cron di VPS Jakarta (`ops/vps-extract/`), karena BI menolak runner
+GitHub. Sesi Claude Code tidak punya akses ke VPS: perintah di sana dijalankan pemilik. Transformasi,
+web, dan freshness tetap di GitHub Actions.
+
 ## Pilihan model (hemat kredit)
 
 Implementasi yang lingkupnya jelas → Sonnet atau `opusplan`. Pemodelan data (dbt, SCD2,
