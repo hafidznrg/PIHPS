@@ -101,8 +101,13 @@ jobs:
           URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           curl -sS -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
-            --data-urlencode "chat_id=${CHAT}" \
-            --data-urlencode "text=❌ Build situs gagal, timeout, atau dibatalkan (kontrak data/smoke test): ${URL}" > /dev/null
+            --data-urlencode "chat_id=${CHAT}" --data-urlencode "parse_mode=HTML" \
+            --data-urlencode "text=<b>❌ Harga baru belum tampil di situs</b>
+
+          <b>Berhenti di:</b> pembuatan situs
+          <b>Dampak:</b> harga di situs tidak berubah
+          <b>Yang perlu Anda lakukan:</b> buka run dan lihat langkah yang merah" \
+            --data-urlencode "reply_markup={\"inline_keyboard\":[[{\"text\":\"Lihat run\",\"url\":\"${URL}\"}]]}" > /dev/null
 
   # Situs tetap terbit; run ini merah supaya terlihat. Telegram hanya saat baru mulai gagal.
   tampilan:
@@ -128,8 +133,13 @@ jobs:
           echo "run sebelumnya: ${prev:-tidak ada}, tampilan: ${before:-tidak ada}"
           if [ "$before" != "failure" ]; then
             curl -sS -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
-              --data-urlencode "chat_id=${CHAT}" \
-              --data-urlencode "text=⚠️ Tes tampilan situs gagal pada data nyata; situs TETAP terbit: ${URL}" > /dev/null
+              --data-urlencode "chat_id=${CHAT}" --data-urlencode "parse_mode=HTML" \
+              --data-urlencode "text=<b>⚠️ Situs terbit, tampilannya perlu dicek</b>
+
+          <b>Masalah:</b> tes tampilan gagal
+          <b>Dampak:</b> situs tetap terbit dengan harga terbaru, sebagian halaman mungkin tidak rapi
+          <b>Yang perlu Anda lakukan:</b> buka run dan lihat langkah yang merah" \
+              --data-urlencode "reply_markup={\"inline_keyboard\":[[{\"text\":\"Lihat run\",\"url\":\"${URL}\"}]]}" > /dev/null
           fi
           exit 1
 
@@ -152,5 +162,34 @@ jobs:
           URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           curl -sS -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
-            --data-urlencode "chat_id=${CHAT}" \
-            --data-urlencode "text=❌ Deploy situs gagal, timeout, atau dibatalkan: ${URL}" > /dev/null
+            --data-urlencode "chat_id=${CHAT}" --data-urlencode "parse_mode=HTML" \
+            --data-urlencode "text=<b>❌ Harga baru belum tampil di situs</b>
+
+          <b>Berhenti di:</b> penerbitan situs
+          <b>Dampak:</b> harga di situs tidak berubah
+          <b>Yang perlu Anda lakukan:</b> buka run dan lihat langkah yang merah" \
+            --data-urlencode "reply_markup={\"inline_keyboard\":[[{\"text\":\"Lihat run\",\"url\":\"${URL}\"}]]}" > /dev/null
+
+  # Satu pesan setelah harga tayang, hanya untuk transform mingguan atau manual. Perubahan kode
+  # (push) tidak mengirim kabar. Lihat src/pihps/kabar.py.
+  kabar:
+    needs: deploy
+    if: github.event_name == 'workflow_run' && contains(fromJSON('["schedule", "workflow_dispatch", "workflow_run"]'), github.event.workflow_run.event)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --frozen --no-default-groups --group transform
+      - name: Kabar harga
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          JADWAL: ${{ github.event.workflow_run.event == 'schedule' && '--jadwal' || '' }}
+        run: uv run --no-sync python -m pihps.kabar $JADWAL

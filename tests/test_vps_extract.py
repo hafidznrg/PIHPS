@@ -81,9 +81,9 @@ def vps(tmp_path: Path) -> Vps:
 
 def test_run_defaults_to_31_days_and_passes_arguments(vps: Vps):
     assert vps.run("run.sh", STUB_MANIFEST="1").returncode == 0
-    assert "pihps.extract --notify always --days 31\n" in vps.calls()
+    assert "pihps.extract --notify failure --days 31\n" in vps.calls()
     assert vps.run("run.sh", "--start", "2026-12-01", STUB_MANIFEST="1").returncode == 0
-    assert "pihps.extract --notify always --start 2026-12-01\n" in vps.calls()
+    assert "pihps.extract --notify failure --start 2026-12-01\n" in vps.calls()
     assert "curl" not in vps.calls()
 
 
@@ -98,7 +98,7 @@ def test_crash_before_manifest_alerts_without_leaking_token(vps: Vps):
     (vps.repo / "extract_manifest.json").write_text("{}")  # sisa run lama tidak boleh menutupi
     res = vps.run("run.sh", STUB_CODE="1")
     assert res.returncode == 1
-    assert "berhenti sebelum selesai (kode 1)" in vps.calls()
+    assert "sebelum pengambilan selesai (kode 1)" in vps.calls()
     assert "rahasia-TELEGRAM_BOT_TOKEN" not in vps.calls() + res.stdout + res.stderr
 
 

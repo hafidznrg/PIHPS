@@ -1157,9 +1157,12 @@ def main(argv: list[str] | None = None) -> int:
     ok = manifest["status"] == "success" and manifest_ok
     if args.notify == "always" or (args.notify == "failure" and not ok):
         from pihps.notify import send_telegram
+        from pihps.pesan import acuan_tayang, pesan_extract
 
         try:
-            sent = send_telegram(to_telegram_html(report))
+            acuan = None if args.local_dir else acuan_tayang(sink)
+            pesan = pesan_extract(manifest, acuan=acuan)
+            sent = send_telegram(pesan.teks, tombol=pesan.tombol)
             log.info("notifikasi Telegram %s", "terkirim" if sent else "TIDAK terkirim")
         except Exception as exc:  # noqa: BLE001 - notifikasi tidak boleh mengubah exit code
             log.error("notifikasi Telegram gagal: %s", exc)
