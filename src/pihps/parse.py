@@ -43,6 +43,11 @@ def parse_price(value: Any) -> int | None:
     raise ValueError(f"Format harga tak dikenal: {value!r}")
 
 
+def is_missing(value: Any) -> bool:
+    """True untuk penanda kosong PIHPS ('-', '', '0', None)."""
+    return value in _MISSING or str(value).strip() in _MISSING
+
+
 def _round(text: str) -> int:
     return int(Decimal(text).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 

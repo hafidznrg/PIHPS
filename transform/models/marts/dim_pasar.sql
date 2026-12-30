@@ -4,7 +4,7 @@
 with slug as (
     select distinct price_type_id as jenis_pasar_id, jenis_pasar
     from {{ ref('stg_pihps__manifest_files') }}
-    where endpoint = 'GetGridDataDaerah' and price_type_id is not null
+    where endpoint in ('GetGridDataDaerah', 'GetGridDataKomoditas') and price_type_id is not null
 ),
 
 nama as (

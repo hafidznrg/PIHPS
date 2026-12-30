@@ -15,7 +15,13 @@ from typing import Any
 import httpx
 
 from pihps.client import PihpsClient
-from pihps.extract import Extractor, LocalSink, RunParams, manifest_key
+from pihps.extract import (
+    PER_WILAYAH,
+    Extractor,
+    LocalSink,
+    RunParams,
+    manifest_key,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 GRID = json.loads((FIXTURES / "grid_daerah_nasional.json").read_text())
@@ -52,6 +58,32 @@ def grid_payload(
     return json.dumps({"data": rows}).encode()
 
 
+def komoditas_payload(params: Any, grid_for: Any, regencies: dict[str, list[dict]]) -> bytes:
+    """Respons GetGridDataKomoditas dari respons per wilayah yang setara.
+
+    `grid_for(province_id, regency_id)` -> byte GetGridDataDaerah ("" = nasional); `regencies`
+    {province_id: [kab/kota]}. Wilayah tanpa data tidak muncul, seperti di sumbernya.
+    """
+    names = {c["id"]: c["name"] for c in json.loads(COMMODITIES)["data"]}
+    wanted = names[params["comcat_id"]]
+    level = 1 if params["comcat_id"].startswith("cat") else 2
+    rows: list[dict[str, Any]] = []
+
+    def add(name: str, row_level: int, prov: str, reg: str) -> None:
+        for rec in json.loads(grid_for(prov, reg))["data"]:
+            if rec and rec["name"].strip() == wanted.strip() and rec["level"] == level:
+                dates = {k: v for k, v in rec.items() if "/" in k}
+                rows.append({"no": len(rows), "name": name, "level": row_level, **dates})
+
+    add("Semua Provinsi", 0, "", "")
+    for prov in json.loads(PROVINCES)["data"]:
+        pid = str(prov["id"])
+        add(prov["name"], 1, pid, "")
+        for reg in regencies.get(pid, []) if params["showKota"] == "true" else []:
+            add(reg["name"], 2, pid, str(reg["id"]))
+    return json.dumps({"data": rows or [{}]}).encode()
+
+
 def make_handler(
     overrides: dict[tuple[str, str], str],
     empty: set[str],
@@ -80,6 +112,18 @@ def make_handler(
             start = date.fromisoformat(q["start_date"])
             end = date.fromisoformat(q["end_date"])
             return httpx.Response(200, content=grid_payload(start, end, overrides, rename))
+        if ep == "GetGridDataKomoditas":
+            start = date.fromisoformat(q["start_date"])
+            end = date.fromisoformat(q["end_date"])
+            pt = int(q["price_type_id"])
+
+            def grid_for(prov: str, reg: str) -> bytes:
+                if (reg or prov) in empty:
+                    return b'{"data":[{}]}'
+                return grid_payload(start, end, overrides)
+
+            regs = {p: r for (jp, p), r in REGENCIES.items() if jp == pt}
+            return httpx.Response(200, content=komoditas_payload(q, grid_for, regs))
         return httpx.Response(404)
 
     return handler
@@ -97,6 +141,8 @@ def write_run(
     overrides: dict[tuple[str, str], str] | None = None,
     empty: set[str] | None = None,
     rename: dict[str, str] | None = None,
+    per: str = PER_WILAYAH,
+    **extractor: Any,
 ) -> dict[str, Any]:
     client = PihpsClient(
         min_interval=0,
@@ -104,8 +150,10 @@ def write_run(
         transport=httpx.MockTransport(make_handler(overrides or {}, empty or set(), rename)),
     )
     sink = LocalSink(root)
-    params = RunParams(start, end, price_types, levels)
-    manifest = Extractor(client, sink, params, run_id, ingest_date, max_empty_ratio=1.0).run()
+    params = RunParams(start, end, price_types, levels, per)
+    manifest = Extractor(
+        client, sink, params, run_id, ingest_date, max_empty_ratio=1.0, **extractor
+    ).run()
     sink.put_json(manifest_key(ingest_date, run_id), manifest)
     return manifest
 
@@ -313,7 +361,7 @@ def build_demo_raw(
             transport=httpx.MockTransport(make_demo_handler(**common)),
         )
         run_id = f"{end:%Y%m%d}T0{pt}0000"
-        params = RunParams(start, end, [pt], ["nasional", "provinsi"])
+        params = RunParams(start, end, [pt], ["nasional", "provinsi"], PER_WILAYAH)
         sink = LocalSink(root)
         m = Extractor(client, sink, params, run_id, end, max_empty_ratio=1.0).run()
         sink.put_json(manifest_key(end, run_id), m)
@@ -322,7 +370,11 @@ def build_demo_raw(
     )
     run_id = f"{end:%Y%m%d}T150000"
     params = RunParams(
-        end - timedelta(days=6), end, [1, 2, 3, 4], ["nasional", "provinsi", "kabkota"]
+        end - timedelta(days=6),
+        end,
+        [1, 2, 3, 4],
+        ["nasional", "provinsi", "kabkota"],
+        PER_WILAYAH,
     )
     sink = LocalSink(root)
     m = Extractor(client, sink, params, run_id, end, max_empty_ratio=1.0).run()

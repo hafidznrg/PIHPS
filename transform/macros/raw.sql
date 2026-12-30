@@ -24,7 +24,8 @@
   {%- if n_files > 0 %}
   select
     m.*,
-    unnest(r.data) as rec
+    unnest(r.data) as rec,
+    unnest(range(len(r.data))) as urutan_rec
   from read_json(
     '{{ raw_glob(pattern) }}',
     columns = {'data': 'JSON[]'},
@@ -37,7 +38,7 @@
   where m.ok
     and m.endpoint = '{{ endpoint }}'
   {%- else %}
-  select m.*, cast(null as json) as rec
+  select m.*, cast(null as json) as rec, cast(null as bigint) as urutan_rec
   from {{ ref('stg_pihps__manifest_files') }} as m
   where false
   {%- endif %}

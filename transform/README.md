@@ -23,7 +23,7 @@ uv run python -m pihps.transform build --raw-dir data -- --select stg_pihps__har
    `profiles.yml` (`memory_limit`, default 8GB, ubah lewat env `PIHPS_DUCKDB_MEMORY_LIMIT`;
    `preserve_insertion_order: false`) agar operator besar menumpah ke disk alih-alih OOM di
    runner 16 GB. Manifest dan JSON raw di-parse **sekali** ke tabel DuckDB
-   (`stg_pihps__manifest_files`, `stg_pihps__harga_raw`); semua model & tes membaca tabel itu.
+   (`stg_pihps__manifest_files`, `stg_pihps__harga_raw`, `stg_pihps__harga_komoditas_raw`); semua model & tes membaca tabel itu.
 3. **publish** — hanya bila tidak ada tes `error`: unggah `data/out/{staging,marts}/` ke R2
    dengan key yang sama, lalu hapus objek basi di prefix itu. `marts/_build.json` mencatat
    waktu build, git sha, hasil tes, dan profil data. Terakhir diunggah `serving/_publish.json`,
@@ -35,7 +35,8 @@ uv run python -m pihps.transform build --raw-dir data -- --select stg_pihps__har
 | Model | Lokasi R2 | Grain / isi |
 | --- | --- | --- |
 | `stg_pihps__manifest_files` | (tabel DuckDB) | satu baris per file per manifest |
-| `stg_pihps__harga_raw` | (tabel DuckDB) | format panjang sebelum dedup: file raw × komoditas × tanggal |
+| `stg_pihps__harga_komoditas_raw` | (tabel DuckDB) | respons per komoditas (`GetGridDataKomoditas`), nama wilayah dipetakan ke id |
+| `stg_pihps__harga_raw` | (tabel DuckDB) | gabungan kedua bentuk respons sebelum dedup: file raw × wilayah × komoditas × tanggal |
 | `stg_pihps__ref_*` | (view) | semua snapshot referensi (komoditas, provinsi, kab/kota, jenis pasar) |
 | `stg_pihps__harga` | `staging/stg_pihps__harga/tahun=…/bulan=…/` | tanggal × jenis_pasar × kode_wilayah × komoditas_id, dedup *latest wins* |
 | `fct_harga_harian` | `marts/fct_harga_harian/tahun=…/` | sama, hanya sel berharga, + `wilayah_sk` SCD2 |
@@ -48,6 +49,10 @@ Keputusan pemodelan:
 
 - **Membaca raw lewat manifest**: glob file raw di-*inner join* ke `stg_pihps__manifest_files`
   (`ok = true`), sehingga file yatim dari run yang crash sebelum menulis manifest diabaikan.
+- **Dua bentuk respons**: file lama per wilayah (`GetGridDataDaerah`, id wilayah dari manifest) dan
+  file baru per komoditas (`GetGridDataKomoditas`, hanya nama wilayah). Nama dipetakan lewat
+  snapshot referensi, kab/kota di dalam provinsinya. Tes `test_both_response_shapes_give_identical_prices`
+  menjaga keduanya menghasilkan isi staging yang sama.
 - **Dedup latest wins**: `row_number()` per kunci (nama komoditas dipetakan ke id lebih dulu,
   jadi komoditas yang berganti nama tetap satu sel), urut `_ingested_at` (= `fetched_at` di
   manifest) menurun. Nilai kosong terbaru (`'-'`) juga menang — staging mencerminkan versi
@@ -115,6 +120,7 @@ dipakai dan yang ditahan.
 | `assert_lonjakan_harga_harian` (> 3× atau < ⅓ hari publikasi sebelumnya, jeda ≤ 7 hari) | warn | salah input |
 | `assert_nasional_tradisional_lengkap` | warn | kategori hilang di hari publikasi |
 | `assert_seed_provinsi_cocok_referensi` | warn | arti id provinsi PIHPS berubah |
+| `assert_wilayah_terpetakan` | warn | nama wilayah baru tanpa id; harganya belum ikut ke staging |
 | `kabkota_terpetakan_ke_bps` | warn | kab/kota PIHPS baru, perlu baris seed |
 
 Tes `warn` tidak menghentikan publish, tetapi jumlahnya masuk ringkasan Telegram & step summary.

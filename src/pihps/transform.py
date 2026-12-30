@@ -36,14 +36,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-from pihps.extract import RAW_PREFIX, git_sha, to_telegram_html
+from pihps.extract import GRID_ENDPOINTS, RAW_PREFIX, git_sha, to_telegram_html
 
 log = logging.getLogger("transform")
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DBT_PROJECT_DIR = REPO_ROOT / "transform"
 MANIFEST_PREFIX = f"{RAW_PREFIX}/_manifests/"
-GRID_ENDPOINT = "GetGridDataDaerah"
 # Prefix keluaran yang dikelola transform. Publish menyinkronkan persis prefix ini.
 OUTPUT_PREFIXES = ("staging/", "marts/", "serving/")
 BUILD_INFO_KEY = "marts/_build.json"
@@ -76,7 +75,7 @@ def wanted_files(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     for f in manifest.get("files", []):
         if not f.get("ok") or not f.get("path"):
             continue
-        if f.get("endpoint") == GRID_ENDPOINT and not f.get("records"):
+        if f.get("endpoint") in GRID_ENDPOINTS and not f.get("records"):
             continue
         out.append(f)
     return out

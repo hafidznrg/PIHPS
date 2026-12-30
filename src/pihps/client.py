@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -34,6 +35,24 @@ class PihpsError(RuntimeError):
         self.retryable = retryable
         self.status_code = status_code
         self.url = url
+
+
+class PihpsBlocked(PihpsError):
+    """Firewall BI menolak akses (halaman "Akses Ditolak" ber-HTTP 200). Tidak dicoba ulang:
+    mengulang tidak membuka akses dan hanya menambah beban."""
+
+
+_REJECTED = re.compile(r"The requested URL was rejected|URL yang Anda minta ditolak", re.I)
+_SUPPORT_ID = re.compile(r"support ID(?: Anda)?(?: is| adalah)?\s*:?\s*(\d+)", re.I)
+
+
+def rejection(body: bytes) -> str | None:
+    """Pesan singkat bila `body` adalah halaman penolakan firewall BI, selain itu None."""
+    text = " ".join(re.sub(r"<[^>]+>", " ", body.decode("utf-8", errors="replace")).split())
+    if not _REJECTED.search(text):
+        return None
+    support_id = _SUPPORT_ID.search(text)
+    return "akses ditolak firewall BI" + (f" (Support ID {support_id[1]})" if support_id else "")
 
 
 # 3xx: endpoint ini tidak pernah redirect saat sehat; saat terganggu server mengalihkan ke
@@ -178,6 +197,10 @@ class PihpsClient:
                 try:
                     payload = json.loads(body)
                 except ValueError as exc:
+                    if reason := rejection(body):
+                        raise PihpsBlocked(
+                            reason, status_code=resp.status_code, url=full_url
+                        ) from exc
                     raise PihpsError(
                         f"Respons {endpoint} bukan JSON: {describe_body(body)}",
                         status_code=resp.status_code,
@@ -286,6 +309,32 @@ def grid_daerah_params(
         "province_id": province_id,
         "regency_id": regency_id,
         "market_id": market_id,
+        "tipe_laporan": tipe_laporan,
+        "start_date": start_date.isoformat(),
+        "end_date": end_date.isoformat(),
+    }
+
+
+def grid_komoditas_params(
+    *,
+    price_type_id: int,
+    comcat_id: str,
+    start_date: date,
+    end_date: date,
+    show_kota: bool = True,
+    tipe_laporan: int = 1,
+) -> dict[str, Any]:
+    """Parameter query GetGridDataKomoditas: satu komoditas/kategori untuk semua wilayah.
+
+    Beberapa `comcat_id` dipisah koma digabung server menjadi satu seri, jadi selalu satu id.
+    """
+    return {
+        "price_type_id": price_type_id,
+        "comcat_id": comcat_id,
+        "province_id": "",
+        "regency_id": "",
+        "showKota": "true" if show_kota else "false",
+        "showPasar": "false",
         "tipe_laporan": tipe_laporan,
         "start_date": start_date.isoformat(),
         "end_date": end_date.isoformat(),

@@ -31,10 +31,13 @@ kabkota_bps as (
 -- Dipetakan ke id SEBELUM dedup: bila BI mengganti nama komoditas, nama lama dan baru untuk
 -- tanggal yang sama adalah satu sel. Nama yang belum terpetakan tetap dipisah per nama.
 terpetakan as (
-    select r.*, komoditas.komoditas_id
+    select
+        r.* exclude (komoditas_id_sumber),
+        coalesce(r.komoditas_id_sumber, komoditas.komoditas_id) as komoditas_id
     from {{ ref('stg_pihps__harga_raw') }} as r
     left join komoditas
-        on r.nama_komoditas_norm = komoditas.nama_norm
+        on r.komoditas_id_sumber is null
+        and r.nama_komoditas_norm = komoditas.nama_norm
         and r.level_komoditas = komoditas.level_komoditas
 ),
 

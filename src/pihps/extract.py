@@ -1,8 +1,12 @@
 """Extractor harian PIHPS -> raw zone di Cloudflare R2.
 
-Jalankan: `uv run python -m pihps.extract` (default: 7 hari terakhir s.d. hari ini, WIB)
+Jalankan: `uv run python -m pihps.extract` (default: 31 hari terakhir s.d. hari ini, WIB)
           `uv run python -m pihps.extract --start 2017-06-01 --end 2017-12-31` (backfill)
           `uv run python -m pihps.extract --local-dir data/raw` (tanpa R2, untuk dev)
+
+Bawaannya satu request per komoditas (`--per komoditas`): GetGridDataKomoditas memuat nasional,
+semua provinsi, dan semua kab/kota sekaligus, jadi satu run ±127 request. `--per wilayah` memakai
+GetGridDataDaerah, satu request per wilayah (±685), sebagai cadangan bila endpoint itu berubah.
 
 Respons API disimpan APA ADANYA (byte persis dari server, di-gzip) dengan layout:
 
@@ -17,6 +21,7 @@ Lihat docs/raw-layout.md.
 from __future__ import annotations
 
 import argparse
+import csv
 import gzip
 import hashlib
 import html
@@ -33,15 +38,28 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from pihps import __version__
-from pihps.client import PihpsClient, PihpsError, RawResponse, grid_daerah_params
+from pihps.client import (
+    PihpsBlocked,
+    PihpsClient,
+    PihpsError,
+    RawResponse,
+    grid_daerah_params,
+    grid_komoditas_params,
+)
 from pihps.config import PRICE_TYPES, TZ_WIB, R2Config
-from pihps.parse import grid_to_rows
+from pihps.parse import date_columns, grid_to_rows, is_missing
 
 log = logging.getLogger("extract")
 
 RAW_PREFIX = "raw/pihps"
 LEVELS = ("nasional", "provinsi", "kabkota")
 NATIONAL_ID = "all"
+PER_KOMODITAS, PER_WILAYAH = "komoditas", "wilayah"
+GRID_DAERAH, GRID_KOMODITAS = "GetGridDataDaerah", "GetGridDataKomoditas"
+GRID_ENDPOINTS = (GRID_DAERAH, GRID_KOMODITAS)
+# Kab/kota yang sudah dikenal (seed dbt). Nama di luar daftar ini memicu satu GetRefRegency
+# untuk provinsinya, supaya staging tahu id wilayah baru.
+REGENCIES_CSV = Path(__file__).resolve().parents[2] / "transform/seeds/wilayah_kabkota_bps.csv"
 MIN_INTERVAL_S = 1.5
 MAX_SINGLE_CHUNK_DAYS = 31
 # Jenis pasar acuan untuk deteksi silent failure (lihat check_silent_failure).
@@ -81,6 +99,7 @@ EXPECTED_PROVINCES = 34
 # Perbarui angka ini bila BI memang mengurangi cakupannya.
 EXPECTED_REGENCIES = {1: 110, 2: 78, 3: 75, 4: 143}
 MIN_REGENCY_RATIO = 0.95
+EXPECTED_COMCATS = 31  # 10 kategori + 21 komoditas di GetRefCommodityAndCategory
 
 
 # --------------------------------------------------------------------------- sink
@@ -196,6 +215,52 @@ def check_silent_failure(payload: dict[str, Any]) -> str | None:
     return None
 
 
+def norm_name(name: Any) -> str:
+    """Sama dengan macro dbt norm_name: trim, spasi tunggal, huruf kecil."""
+    return " ".join(str(name).split()).lower()
+
+
+def load_known_regencies(path: Path = REGENCIES_CSV) -> set[tuple[int, str]]:
+    """{(provinsi_id, nama ternormalisasi)} dari seed; kosong bila file tidak ada."""
+    if not path.exists():
+        log.warning("seed kab/kota %s tidak ada; semua nama dianggap baru", path)
+        return set()
+    with path.open(encoding="utf-8") as fh:
+        return {
+            (int(r["pihps_provinsi_id"]), norm_name(r["nama_pihps"])) for r in csv.DictReader(fh)
+        }
+
+
+@dataclass
+class Coverage:
+    """Wilayah yang punya minimal satu harga, dari respons per komoditas."""
+
+    nasional: bool = False
+    provinsi: set[str] = field(default_factory=set)
+    kabkota: set[tuple[str, str]] = field(default_factory=set)  # (provinsi, kab/kota)
+
+    def add(self, payload: dict[str, Any]) -> list[tuple[str, str]]:
+        """Catat wilayah di respons; kembalikan semua (provinsi, kab/kota) yang tertulis."""
+        names: list[tuple[str, str]] = []
+        prov = ""
+        for rec in payload["data"]:
+            if not rec:
+                continue
+            level, name = int(rec["level"]), norm_name(rec["name"])
+            priced = any(not is_missing(rec[k]) for k in date_columns(rec))
+            if level == 0:
+                self.nasional |= priced
+            elif level == 1:
+                prov = name
+                if priced:
+                    self.provinsi.add(name)
+            else:  # baris kab/kota mengikuti baris provinsinya
+                names.append((prov, name))
+                if priced:
+                    self.kabkota.add((prov, name))
+        return names
+
+
 def git_sha() -> str | None:
     if sha := os.environ.get("GITHUB_SHA"):
         return sha
@@ -219,6 +284,7 @@ class RunParams:
     end: date
     price_types: list[int]
     levels: list[str]
+    per: str = PER_KOMODITAS
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -226,6 +292,7 @@ class RunParams:
             "end_date": self.end.isoformat(),
             "price_types": {pt: PRICE_TYPES[pt] for pt in self.price_types},
             "levels": self.levels,
+            "per": self.per,
             "tipe_laporan": 1,
         }
 
@@ -245,6 +312,10 @@ class Extractor:
     max_empty_ratio: float = MAX_EMPTY_OR_FAILED_RATIO
     max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES
     expected_regencies: dict[int, int] = field(default_factory=EXPECTED_REGENCIES.copy)
+    known_regencies: set[tuple[int, str]] = field(default_factory=load_known_regencies)
+    refresh_regencies: bool = False  # ambil GetRefRegency untuk semua provinsi
+    comcats: list[dict[str, Any]] = field(default_factory=list)
+    blocked: bool = False
     # Default tanpa menunggu (tes); nilai produksi diisi main().
     outage_pauses_s: tuple[float, ...] = ()
     retry_wait_s: float = 0.0
@@ -253,7 +324,17 @@ class Extractor:
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     _written: set[str] = field(default_factory=set)
     _consecutive_failures: int = 0
+    # (price_type_id, start_date, end_date) -> wilayah berharga; hanya mode per komoditas.
+    _coverage: dict[tuple[int, str, str], Coverage] = field(default_factory=dict)
+    _regency_names: dict[int, set[tuple[str, str]]] = field(default_factory=dict)
     _last_checkpoint: float = field(default_factory=time.monotonic)
+
+    @property
+    def _list_endpoints(self) -> tuple[str, ...]:
+        """Referensi yang menentukan request berikutnya (lihat REGION_ENDPOINTS)."""
+        if self.params.per == PER_KOMODITAS:
+            return ("GetRefCommodityAndCategory",)
+        return REGION_ENDPOINTS
 
     def _record_outcome(self, ok: bool) -> None:
         if ok:
@@ -362,7 +443,7 @@ class Extractor:
             return None
 
         raw = self._attempt(entry)
-        if raw is None and api_endpoint in REGION_ENDPOINTS:
+        if raw is None and api_endpoint in self._list_endpoints:
             log.warning("mengulang %s dalam %.0f detik", api_endpoint, self.retry_wait_s)
             time.sleep(self.retry_wait_s)
             raw = self._attempt(entry)
@@ -378,6 +459,9 @@ class Extractor:
             entry.update(url=exc.url, http_status=exc.status_code, error=str(exc))
             entry["fetched_at"] = datetime.now(UTC).isoformat()
             log.error("FAIL %s %s=%s: %s", api_endpoint, level, level_id, exc)
+            if isinstance(exc, PihpsBlocked):
+                self.blocked = True
+                raise CircuitOpen(f"{exc}, run dihentikan tanpa mencoba ulang") from exc
             self._record_outcome(False)
             return None
 
@@ -409,6 +493,8 @@ class Extractor:
         self._written.add(key)
         self._record_outcome(True)
         entry["ok"] = True
+        if api_endpoint == GRID_KOMODITAS:
+            self._note_regions(raw.payload, api_params)
         log.info("OK   %s (%d record, %d B)", key, entry["records"], len(raw.body))
         self.checkpoint()
         return raw
@@ -416,15 +502,15 @@ class Extractor:
     def retry_failed(self) -> None:
         """Satu putaran ulang di akhir run untuk request yang gagal.
 
-        Daftar wilayah yang gagal diambil tidak diulang di sini: wilayahnya sudah terlewat, jadi
-        run harus tetap gagal.
+        Daftar wilayah/komoditas yang gagal diambil tidak diulang di sini: isinya sudah
+        terlewat, jadi run harus tetap gagal.
         """
         todo = [
             f
             for f in self.files
             if not f["ok"]
             and f["path"]
-            and not (f["endpoint"] in REGION_ENDPOINTS and f["records"] is None)
+            and not (f["endpoint"] in self._list_endpoints and f["records"] is None)
         ]
         if not todo:
             return
@@ -439,7 +525,7 @@ class Extractor:
                 self.recovered += entry["ok"]
                 if (
                     raw is not None
-                    and entry["endpoint"] == "GetGridDataDaerah"
+                    and entry["endpoint"] == GRID_DAERAH
                     and entry["level"] == "nasional"
                     and entry["params"]["price_type_id"] == SENTINEL_PRICE_TYPE
                 ):
@@ -459,13 +545,20 @@ class Extractor:
             ("ref_price_type", "GetRefPriceType"),
             ("ref_commodity", "GetRefCommodityAndCategory"),
         ]:
-            self.fetch_and_store(
+            raw = self.fetch_and_store(
                 endpoint_name=name,
                 api_endpoint=ep,
                 api_params={},
                 level="nasional",
                 level_id=NATIONAL_ID,
             )
+        if self.params.per == PER_KOMODITAS:
+            self.comcats = [c for c in raw.payload["data"] if c and "id" in c] if raw else []
+            if len(self.comcats) < EXPECTED_COMCATS:
+                self._short_reference(
+                    "GetRefCommodityAndCategory",
+                    f"{len(self.comcats)} komoditas & kategori, seharusnya {EXPECTED_COMCATS}",
+                )
 
         provinces: list[dict[str, Any]] = []
         if {"provinsi", "kabkota"} & set(self.params.levels):
@@ -491,7 +584,7 @@ class Extractor:
         self.provinces = provinces
 
         regencies: dict[int, dict[int, list[dict[str, Any]]]] = {}
-        if "kabkota" in self.params.levels:
+        if "kabkota" in self.params.levels and self.params.per == PER_WILAYAH:
             for pt in self.params.price_types:
                 regencies[pt] = {}
                 for prov in provinces:
@@ -519,9 +612,9 @@ class Extractor:
         return regencies
 
     def _short_reference(self, check: str, reason: str, jenis_pasar: str | None = None) -> None:
-        """Daftar wilayah menyusut: run ditandai gagal, wilayah yang tersisa tetap diambil."""
+        """Daftar referensi menyusut: run ditandai gagal, sisanya tetap diambil."""
         item = {
-            "check": f"daftar wilayah {check}",
+            "check": f"daftar {check}",
             "jenis_pasar": jenis_pasar,
             "start_date": self.params.start.isoformat(),
             "end_date": self.params.end.isoformat(),
@@ -539,7 +632,7 @@ class Extractor:
             for chunk in chunks:
                 common = {
                     "endpoint_name": "grid_daerah",
-                    "api_endpoint": "GetGridDataDaerah",
+                    "api_endpoint": GRID_DAERAH,
                     "jenis_pasar": slug,
                     "chunk": chunk if chunk_in_name else None,
                 }
@@ -581,6 +674,67 @@ class Extractor:
                             },
                         )
 
+    def fetch_grids_by_commodity(self) -> None:
+        """Satu request per jenis pasar x komoditas; respons memuat semua wilayah."""
+        chunks = split_range(self.params.start, self.params.end)
+        for pt in self.params.price_types:
+            for chunk in chunks:
+                for comcat in self.comcats:
+                    self.fetch_and_store(
+                        endpoint_name="grid_komoditas",
+                        api_endpoint=GRID_KOMODITAS,
+                        api_params=grid_komoditas_params(
+                            price_type_id=pt,
+                            comcat_id=comcat["id"],
+                            start_date=chunk[0],
+                            end_date=chunk[1],
+                            show_kota="kabkota" in self.params.levels,
+                        ),
+                        level="komoditas",
+                        level_id=comcat["id"],
+                        jenis_pasar=PRICE_TYPES[pt],
+                        chunk=chunk if len(chunks) > 1 else None,
+                        context={"comcat_name": comcat.get("name")},
+                    )
+
+    def _note_regions(self, payload: dict[str, Any], params: dict[str, Any]) -> None:
+        pt = params["price_type_id"]
+        key = (pt, params["start_date"], params["end_date"])
+        names = self._coverage.setdefault(key, Coverage()).add(payload)
+        self._regency_names.setdefault(pt, set()).update(names)
+
+    def fetch_new_regencies(self) -> None:
+        """Snapshot GetRefRegency hanya untuk provinsi yang memuat kab/kota belum dikenal.
+
+        Respons per komoditas hanya menyebut nama; id-nya dipetakan staging lewat snapshot
+        referensi. Biasanya tidak ada nama baru, jadi tidak ada request tambahan.
+        """
+        prov_by_name = {norm_name(p["name"]): p for p in self.provinces}
+        for pt in self.params.price_types:
+            new: dict[str, set[str]] = {}
+            for prov_name, name in self._regency_names.get(pt, set()):
+                prov = prov_by_name.get(prov_name)
+                if prov is None or (prov["id"], name) not in self.known_regencies:
+                    new.setdefault(prov_name, set()).add(name)
+            if new:
+                listed = ", ".join(sorted(n for names in new.values() for n in names)[:10])
+                self.warn(f"kab/kota belum dikenal di {PRICE_TYPES[pt]}: {listed}")
+            wanted = set(prov_by_name) if self.refresh_regencies else set(new)
+            for prov_name in sorted(wanted):
+                prov = prov_by_name.get(prov_name)
+                if prov is None:
+                    self.warn(f"provinsi {prov_name!r} tidak ada di GetRefProvince")
+                    continue
+                self.fetch_and_store(
+                    endpoint_name="ref_regency",
+                    api_endpoint="GetRefRegency",
+                    api_params={"price_type_id": pt, "ref_prov_id": prov["id"]},
+                    level="provinsi",
+                    level_id=prov["id"],
+                    jenis_pasar=PRICE_TYPES[pt],
+                    context={"province_id": prov["id"], "province_name": prov.get("name")},
+                )
+
     def _sentinel(self, raw: RawResponse | None, chunk: tuple[date, date]) -> None:
         if raw is None:
             return  # sudah tercatat sebagai file gagal
@@ -594,6 +748,80 @@ class Extractor:
             self.silent_failures.append(item)
             log.error("SILENT FAILURE %s", item)
 
+    def _coverage_quality(self) -> dict[str, Any]:
+        """Padanan `_grid_quality` untuk mode per komoditas.
+
+        Wilayah tanpa data tidak muncul di respons, jadi "kosong" = provinsi & kab/kota yang
+        biasanya ada tetapi tidak punya satu harga pun di semua komoditas pada rentang itu.
+        """
+        periods = [
+            (s.isoformat(), e.isoformat())
+            for s, e in split_range(self.params.start, self.params.end)
+        ]
+        missing_by_level = {lv: 0 for lv in LEVELS}
+        missing_by_price_type: dict[str, int] = {}
+        regencies: dict[str, int] = {}
+        total = 0
+        for pt in self.params.price_types:
+            slug = PRICE_TYPES[pt]
+            expected = {
+                "provinsi": EXPECTED_PROVINCES,
+                "kabkota": self.expected_regencies.get(pt, 0),
+            }
+            expected = {lv: n for lv, n in expected.items() if lv in self.params.levels}
+            missing = 0
+            for start, end in periods:
+                cov = self._coverage.get((pt, start, end), Coverage())
+                if not cov.nasional:
+                    missing_by_level["nasional"] += 1
+                    if pt == SENTINEL_PRICE_TYPE:
+                        item = {
+                            "check": f"grid_komoditas nasional {slug}",
+                            "start_date": start,
+                            "end_date": end,
+                            "reason": "tidak ada harga nasional di semua komoditas",
+                        }
+                        self.silent_failures.append(item)
+                        log.error("SILENT FAILURE %s", item)
+                for lv, n in expected.items():
+                    gap = max(0, n - len(getattr(cov, lv)))
+                    missing_by_level[lv] += gap
+                    missing += gap
+            n_regions = sum(expected.values()) * len(periods)
+            total += n_regions
+            missing_by_price_type[slug] = missing
+            if "kabkota" in self.params.levels:
+                covs = [c for (p, _, _), c in self._coverage.items() if p == pt]
+                regencies[slug] = len(set().union(*(c.kabkota for c in covs)))
+            if n_regions and missing / n_regions > self.max_empty_ratio:
+                self._report_ratio(
+                    pt,
+                    f"{slug}: {missing} dari {n_regions} wilayah tanpa harga = "
+                    f"{missing / n_regions:.1%} > {self.max_empty_ratio:.0%}",
+                )
+        n_missing = sum(missing_by_price_type.values())
+        return {
+            "grid_empty_by_level": missing_by_level,
+            "grid_empty_by_price_type": missing_by_price_type,
+            "empty_or_failed_ratio": round(n_missing / total, 4) if total else 0.0,
+            "regencies_by_price_type": regencies,
+        }
+
+    def _report_ratio(self, pt: int, reason: str) -> None:
+        item = {
+            "check": RATIO_CHECK,
+            "jenis_pasar": PRICE_TYPES[pt],
+            "start_date": self.params.start.isoformat(),
+            "end_date": self.params.end.isoformat(),
+            "reason": reason,
+        }
+        if pt in WARN_ONLY_PRICE_TYPES:
+            self.empty_warnings.append(item)
+            self.warn(f"banyak respons kosong, {reason}")
+        else:
+            self.silent_failures.append(item)
+            log.error("SILENT FAILURE %s", item)
+
     def _grid_quality(self) -> dict[str, Any]:
         """Aturan silent failure kedua: (gagal + kosong) / request harga > 10% per jenis pasar.
 
@@ -602,7 +830,7 @@ class Extractor:
         produsen (`WARN_ONLY_PRICE_TYPES`) hanya menghasilkan peringatan; request yang gagal
         tetap menggagalkan run lewat `failed_files`.
         """
-        grid = [f for f in self.files if f["endpoint"] == "GetGridDataDaerah"]
+        grid = [f for f in self.files if f["endpoint"] == GRID_DAERAH]
         empty_by_level = {
             lv: sum(1 for f in grid if f["level"] == lv and f["ok"] and f["records"] == 0)
             for lv in LEVELS
@@ -624,22 +852,11 @@ class Extractor:
             sub_ratio = (failed + empty) / len(sub) if sub else 0.0
             if sub_ratio <= self.max_empty_ratio:
                 continue
-            item = {
-                "check": RATIO_CHECK,
-                "jenis_pasar": slug,
-                "start_date": self.params.start.isoformat(),
-                "end_date": self.params.end.isoformat(),
-                "reason": (
-                    f"{slug}: {failed} gagal + {empty} kosong dari {len(sub)} request = "
-                    f"{sub_ratio:.1%} > {self.max_empty_ratio:.0%}"
-                ),
-            }
-            if pt in WARN_ONLY_PRICE_TYPES:
-                self.empty_warnings.append(item)
-                self.warn(f"banyak respons kosong, {item['reason']}")
-            else:
-                self.silent_failures.append(item)
-                log.error("SILENT FAILURE %s", item)
+            self._report_ratio(
+                pt,
+                f"{slug}: {failed} gagal + {empty} kosong dari {len(sub)} request = "
+                f"{sub_ratio:.1%} > {self.max_empty_ratio:.0%}",
+            )
         regencies_by_price_type: dict[str, int] = {}
         for f in self.files:
             if f["endpoint"] == "GetRefRegency" and f["ok"]:
@@ -648,8 +865,6 @@ class Extractor:
                     f["records"] or 0
                 )
         return {
-            "grid_requests": len(grid),
-            "grid_failed": n_failed,
             "grid_empty_by_level": empty_by_level,
             "grid_empty_by_price_type": empty_by_price_type,
             "empty_or_failed_ratio": round(ratio, 4),
@@ -665,8 +880,15 @@ class Extractor:
         t0 = time.monotonic()
         try:
             regencies = self.fetch_refs()
-            self.fetch_grids(regencies)
+            if self.params.per == PER_KOMODITAS:
+                self.fetch_grids_by_commodity()
+            else:
+                self.fetch_grids(regencies)
             self.retry_failed()
+            # Setelah putaran ulang, supaya nama dari respons yang baru pulih ikut diperiksa.
+            if self.params.per == PER_KOMODITAS and not self.blocked:
+                if self.refresh_regencies or "kabkota" in self.params.levels:
+                    self.fetch_new_regencies()
         except CircuitOpen as exc:
             log.error("CIRCUIT BREAKER: %s", exc)
             self.warn(f"run berhenti: {exc}")
@@ -678,7 +900,19 @@ class Extractor:
         else:
             aborted = False
 
-        quality = self._grid_quality()
+        grid = [f for f in self.files if f["endpoint"] in GRID_ENDPOINTS]
+        if self.blocked or (aborted and self.params.per == PER_KOMODITAS):
+            # Cakupan run yang terpotong tidak berarti apa-apa; penyebabnya sudah dilaporkan.
+            quality = {
+                "grid_empty_by_level": {},
+                "grid_empty_by_price_type": {},
+                "empty_or_failed_ratio": 0.0,
+                "regencies_by_price_type": {},
+            }
+        elif self.params.per == PER_WILAYAH:
+            quality = self._grid_quality()
+        else:
+            quality = self._coverage_quality()
         failed = [f for f in self.files if not f["ok"]]
         status = "failed" if (failed or self.silent_failures or aborted) else "success"
         return {
@@ -693,7 +927,10 @@ class Extractor:
                 "bytes_total": sum(f["bytes"] or 0 for f in self.files),
                 "duration_s": round(time.monotonic() - t0, 1),
                 "silent_failures": len(self.silent_failures),
-                "aborted": aborted,
+                "aborted": aborted or self.blocked,
+                "blocked": self.blocked,
+                "grid_requests": len(grid),
+                "grid_failed": sum(1 for f in grid if not f["ok"]),
                 **quality,
                 "by_endpoint": _count_by(self.files),
             },
@@ -736,6 +973,8 @@ def format_report(manifest: dict[str, Any], manifest_location: str) -> str:
         f"Harga: {s['grid_requests']} request, kosong {s['grid_empty_by_level']}, "
         f"rasio gagal+kosong {s['empty_or_failed_ratio']:.1%}",
     ]
+    if s.get("blocked"):
+        lines.insert(1, "⛔ Diblokir BI: run berhenti pada penolakan pertama, coba lagi di jadwal")
     if s.get("recovered"):
         lines.append(f"Pulih di putaran ulang: {s['recovered']} request")
     if s["regencies_by_price_type"]:
@@ -780,7 +1019,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="python -m pihps.extract", description=__doc__.split("\n")[0])
     ap.add_argument("--start", type=_parse_date, help="YYYY-MM-DD (default: end - days + 1)")
     ap.add_argument("--end", type=_parse_date, help="YYYY-MM-DD (default: hari ini, WIB)")
-    ap.add_argument("--days", type=int, default=7, help="panjang rentang default (hari)")
+    ap.add_argument(
+        "--days", type=int, default=MAX_SINGLE_CHUNK_DAYS, help="panjang rentang default (hari)"
+    )
     ap.add_argument(
         "--price-types",
         type=_parse_price_types,
@@ -792,6 +1033,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
         type=_parse_levels,
         default=list(LEVELS),
         help="nasional,provinsi,kabkota (default: semua)",
+    )
+    ap.add_argument(
+        "--per",
+        choices=[PER_KOMODITAS, PER_WILAYAH],
+        default=PER_KOMODITAS,
+        help="satu request per komoditas (default) atau per wilayah (cadangan, 5x lebih banyak)",
+    )
+    ap.add_argument(
+        "--refresh-regencies",
+        action="store_true",
+        help="ambil ulang daftar kab/kota semua provinsi (+34 request per jenis pasar)",
     )
     ap.add_argument("--local-dir", type=Path, help="tulis ke direktori lokal, bukan R2 (untuk dev)")
     ap.add_argument(
@@ -857,7 +1109,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         log.error("%s", exc)
         return EXIT_USAGE
-    params = RunParams(start, end, args.price_types, args.levels)
+    params = RunParams(start, end, args.price_types, args.levels, args.per)
 
     if args.local_dir:
         sink: Sink = LocalSink(args.local_dir)
@@ -878,6 +1130,7 @@ def main(argv: list[str] | None = None) -> int:
             run_id,
             now.date(),
             max_empty_ratio=args.max_empty_ratio,
+            refresh_regencies=args.refresh_regencies,
             max_consecutive_failures=args.max_consecutive_failures,
             outage_pauses_s=OUTAGE_PAUSES_S,
             retry_wait_s=RETRY_WAIT_S,
