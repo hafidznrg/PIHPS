@@ -1,11 +1,14 @@
 name: transform
 
 # F2: raw (R2) -> dbt-duckdb -> staging & marts Parquet (R2). Lihat docs/PLAN.md.
-# Berjalan otomatis saat kode transformasi berubah di main, dan setelah extract harian / backfill
-# selesai, apa pun hasilnya: file yang berhasil tetap tercatat di manifest dan layak diolah,
-# termasuk run yang timeout (berstatus cancelled) lewat manifest berkala.
-# Raw disalin lewat manifest ke data/raw dan di-cache, jadi run harian hanya mengunduh file baru.
+# Berjalan tiap Minggu malam setelah extract mingguan di VPS (ops/vps-extract), saat kode
+# transformasi berubah di main, dan setelah workflow extract / backfill selesai,
+# apa pun hasilnya: file yang berhasil tetap tercatat di manifest dan layak diolah, termasuk run
+# yang timeout (berstatus cancelled) lewat manifest berkala.
+# Raw disalin lewat manifest ke data/raw dan di-cache, jadi tiap run hanya mengunduh file baru.
 on:
+  schedule:
+    - cron: "17 11 * * 0" # Minggu 18.17 WIB; extract di VPS mulai 15.23 WIB
   workflow_run:
     workflows: [extract, backfill]
     types: [completed]
