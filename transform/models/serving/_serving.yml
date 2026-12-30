@@ -11,7 +11,7 @@ models:
       - name: is_cukup
         data_tests: [not_null]
   - name: srv_harga_bersih
-    description: Sel fct_harga_harian tanpa outlier & tanpa angka nasional bercakupan kurang; dasar semua model serving.
+    description: Sel fct_harga_harian tanpa outlier & tanpa angka nasional yang bercakupan kurang atau memuat provinsi ber-outlier; dasar semua model serving.
   - name: srv_tanggal_acuan
     description: Satu baris, tanggal harga terbaru nasional pasar tradisional yang cakupan provinsinya cukup.
     columns:

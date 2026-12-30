@@ -71,7 +71,7 @@ Keputusan pemodelan:
 
 Model `models/serving/srv_*` (tabel di DuckDB) memuat logika tampilan yang diuji dbt:
 `srv_cakupan_nasional` (jumlah provinsi berharga per tanggal × jenis pasar), `srv_harga_bersih`
-(fakta tanpa `is_outlier` dan tanpa angka nasional bercakupan kurang), `srv_tanggal_acuan`, `srv_harga_terkini`
+(fakta tanpa `is_outlier` dan tanpa angka nasional yang bercakupan kurang atau memuat provinsi ber-outlier), `srv_tanggal_acuan`, `srv_harga_terkini`
 (harga terbaru + pembanding sebelumnya/7 hari/30 hari/1 tahun dengan *as-of join*, arah, selisih
 vs nasional, status aktif), `srv_seri_harian` (90 hari), `srv_seri_bulanan`, `srv_tren_mingguan`,
 `srv_wilayah`. `pihps.serving export` menulisnya sebagai JSON berkontrak ke `serving/`:
@@ -116,6 +116,7 @@ dipakai dan yang ditahan.
 | `assert_nama_komoditas_terpetakan_unik` | error | referensi ambigu |
 | relationships fakta → semua dimensi | error | dimensi tidak lengkap |
 | `accepted_values` jenis pasar, level wilayah; rentang tanggal | error | data di luar domain |
+| `assert_nasional_tanpa_outlier_provinsi` | error | angka nasional di situs memuat salah input daerah |
 | `assert_nasional_cakupan_cukup` | error | angka nasional di situs berasal dari sebagian kecil provinsi |
 | harga di luar Rp1.000–Rp500.000 | warn | outlier / salah input |
 | `assert_lonjakan_harga_harian` (> 3× atau < ⅓ hari publikasi sebelumnya, jeda ≤ 7 hari) | warn | salah input |

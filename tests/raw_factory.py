@@ -274,10 +274,12 @@ def make_demo_handler(
     *,
     typo: tuple[str, str, date] | None = None,
     lagging: dict[tuple[str, int], date] | None = None,
+    tetap: dict[tuple[str, str], tuple[int, dict[date, int]]] | None = None,
 ):
     """Server tiruan berdata sintetis. `typo` = (provinsi, nama komoditas, tanggal) diberi
     salah digit x10 untuk memeragakan deteksi outlier. `lagging` = {(provinsi, jenis
-    pasar): tanggal}: semua harganya kosong sejak tanggal itu (tertinggal dari nasional)."""
+    pasar): tanggal}: semua harganya kosong sejak tanggal itu (tertinggal dari nasional).
+    `tetap` = {(wilayah, nama komoditas): (harga, {tanggal: harga lain})}: pasar tradisional."""
     prov_payload = json.loads(PROVINCES)
     prov_payload["data"] = [p for p in prov_payload["data"] if str(p["id"]) in provinces]
     regs = {
@@ -313,6 +315,16 @@ def make_demo_handler(
                     if rec["name"] == typo[1] and key in rec:
                         rec[key] = f"{int(rec[key].replace(',', '')) * 10:,}"
                 body = json.dumps(payload).encode()
+            if tetap and pt == 1:
+                payload = json.loads(body)
+                for rec in payload["data"]:
+                    if (region, rec["name"]) in tetap:
+                        harga, lain = tetap[(region, rec["name"])]
+                        for key in rec:
+                            if key.count("/") == 2:
+                                d, m, y = map(int, key.split("/"))
+                                rec[key] = f"{lain.get(date(y, m, d), harga):,}"
+                body = json.dumps(payload).encode()
             since = (lagging or {}).get((q["province_id"], pt)) if not q["regency_id"] else None
             if since:
                 payload = json.loads(body)
@@ -338,6 +350,7 @@ def build_demo_raw(
     start: date,
     end: date,
     lagging: dict[tuple[str, int], date] | None = None,
+    tetap: dict[tuple[str, str], tuple[int, dict[date, int]]] | None = None,
 ) -> None:
     """Raw demo: backfill nasional+provinsi 4 jenis pasar [start, end] + run harian kab/kota."""
     from datetime import timedelta
@@ -353,6 +366,7 @@ def build_demo_raw(
         typo=("12", "Beras Kualitas Medium I", typo_day),
         # bawaan: DKI Jakarta (pertama di pemilih wilayah) tertinggal sehari
         lagging=lagging or {("13", 1): last_day},
+        tetap=tetap,
     )
     for pt in (1, 2, 3, 4):
         client = PihpsClient(
