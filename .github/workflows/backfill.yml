@@ -14,7 +14,7 @@ on:
         description: "tanggal awal YYYY-MM-DD"
         default: "2017-06-01"
       last:
-        description: "tanggal akhir YYYY-MM-DD (cron harian mengambil ulang 7 hari terakhir)"
+        description: "tanggal akhir YYYY-MM-DD (cron mingguan mengambil ulang 31 hari terakhir)"
         default: "2026-10-31"
       price_types:
         description: "price_type_id dipisah koma"

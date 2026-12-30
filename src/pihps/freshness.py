@@ -5,16 +5,20 @@
 Membaca `marts/_build.json` (ditulis pihps.transform saat publish) dan memeriksa:
 
 1. **Data basi**: tanggal harga terbaru nasional pasar tradisional tertinggal lebih dari
-   `--max-business-days` (default 3) hari kerja dari hari ini (WIB). Hari kerja = Senin-Jumat
+   `--max-business-days` (default 8) hari kerja dari hari ini (WIB). Hari kerja = Senin-Jumat
    di luar libur nasional & cuti bersama (seed transform/seeds/hari_libur.csv), jadi libur
    panjang seperti Lebaran tidak memicu peringatan palsu.
-2. **Build basi**: build terakhir lebih tua dari `--max-build-age-hours` (default 30), artinya
-   workflow transform (atau extract yang memicunya) tidak berjalan.
+2. **Build basi**: build terakhir lebih tua dari `--max-build-age-hours` (default 192 = 8 hari),
+   artinya workflow transform (atau extract yang memicunya) tidak berjalan.
 3. **Cakupan menyusut**, per jenis pasar: tanggal terakhir yang provinsinya cukup (>= 80% dari
-   biasanya, lihat srv_cakupan_nasional) tertinggal lebih dari `--max-coverage-days` (default 2)
-   hari kerja. Diuji ke data 2020-2026: berbunyi 3 kali, semuanya penyusutan pasar modern.
+   biasanya, lihat srv_cakupan_nasional) tertinggal lebih dari `--max-coverage-days` (default 10)
+   hari kerja.
 4. **Situs tertahan** (`--site-url`): `meta.json` yang tayang bukan build yang ada di R2 padahal
    build itu sudah lebih dari 3 jam, atau situs tidak bisa dibuka.
+
+Ambang 1-3 mengikuti extract mingguan (Minggu): tepat sebelum run berikutnya data wajar berumur
+5-7 hari kerja, jadi alarm berbunyi beberapa hari setelah satu run terlewat. Run extract yang gagal
+sudah mengirim Telegram sendiri saat itu juga.
 
 Dengan `--state`, masalah yang sama tidak dikirim setiap hari: Telegram berbunyi saat ada masalah
 baru, saat ada yang pulih, dan sebagai pengingat tiap 7 hari. Run tetap merah selama bermasalah.
@@ -46,9 +50,9 @@ from pihps.extract import to_telegram_html
 log = logging.getLogger("freshness")
 
 BUILD_INFO_KEY = "marts/_build.json"
-MAX_BUSINESS_DAYS = 3
-MAX_BUILD_AGE_HOURS = 30
-MAX_COVERAGE_DAYS = 2
+MAX_BUSINESS_DAYS = 8
+MAX_BUILD_AGE_HOURS = 8 * 24
+MAX_COVERAGE_DAYS = 10
 SITE_GRACE_HOURS = 3  # web menyusul transform +-10 menit; antrean runner bisa lebih lama
 REMIND_DAYS = 7
 SERVING_META_KEY = "serving/meta.json"

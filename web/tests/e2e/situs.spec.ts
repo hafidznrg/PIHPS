@@ -117,14 +117,14 @@ test.describe("tanpa JavaScript", () => {
   });
 });
 
-test("spanduk data lama muncul hanya bila situs > 48 jam tidak diperbarui", async ({ page }) => {
+test("spanduk data lama muncul hanya bila harganya > 14 hari", async ({ page }) => {
   const spanduk = page.locator("#spanduk-basi");
   await page.goto("./");
-  const dibuat = Date.parse((await spanduk.getAttribute("data-dibuat")) ?? "");
-  await page.clock.setFixedTime(dibuat + 47 * 3600_000);
+  const acuan = Date.parse((await spanduk.getAttribute("data-acuan")) ?? "");
+  await page.clock.setFixedTime(acuan + (14 * 24 - 1) * 3600_000);
   await page.reload();
   await expect(spanduk).toBeHidden();
-  await page.clock.setFixedTime(dibuat + 49 * 3600_000);
+  await page.clock.setFixedTime(acuan + (14 * 24 + 1) * 3600_000);
   await page.reload();
   await expect(spanduk).toBeVisible();
   await expect(spanduk).toContainText("belum diperbarui sejak");

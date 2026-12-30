@@ -39,9 +39,9 @@ def test_fresh_after_weekend():
     assert format_report(res).startswith("✅")
 
 
-def test_stale_data_beyond_three_business_days():
+def test_stale_data_beyond_limit():
     # Senin 26 Okt -> Senin 2 Nov = 5 hari kerja
-    res = evaluate(info("2026-10-26"), NOW)
+    res = evaluate(info("2026-10-26"), NOW, max_business_days=3)
     assert not res.ok
     assert "data basi" in res.problems[0]
     assert format_report(res).startswith("⚠️")
@@ -54,7 +54,9 @@ def test_threshold_is_inclusive():
 
 
 def test_stale_build_detected():
-    res = evaluate(info("2026-10-30", built_at="2026-10-31T08:30:00+00:00"), NOW)
+    res = evaluate(
+        info("2026-10-30", built_at="2026-10-31T08:30:00+00:00"), NOW, max_build_age_hours=30
+    )
     assert not res.ok
     assert any("build basi" in p for p in res.problems)
 
@@ -62,6 +64,31 @@ def test_stale_build_detected():
 def test_missing_fields_are_problems():
     res = evaluate({"built_at": None, "profile": None}, NOW)
     assert not res.ok and len(res.problems) == 2
+
+
+def test_weekly_schedule_defaults():
+    """Extract tiap Minggu: diam sampai run berikutnya selesai, berbunyi bila run itu terlewat."""
+    sunday_run = info("2026-11-06", built_at="2026-11-08T09:00:00+00:00")  # harga s.d. Jumat
+    cov = meta(modern_ok="2026-11-05", dibuat="2026-11-08T09:00:00+00:00")
+    cov["cakupan_nasional"][0]["tanggal"] = "2026-11-05"
+
+    def problems(now: datetime) -> list[str]:
+        res = evaluate(sunday_run, now)
+        check_coverage(res, cov, now.astimezone(config.TZ_WIB).date())
+        return res.keys
+
+    # Minggu 15 Nov, dan Senin 16 Nov dini hari bila cron terlambat ±10 jam
+    assert problems(datetime(2026, 11, 15, 10, 47, tzinfo=UTC)) == []
+    assert problems(datetime(2026, 11, 15, 20, 0, tzinfo=UTC)) == []
+    # run 15 Nov terlewat: build lebih dari 8 hari, lalu datanya sendiri
+    assert problems(datetime(2026, 11, 16, 10, 47, tzinfo=UTC)) == ["build"]
+    assert problems(datetime(2026, 11, 19, 10, 47, tzinfo=UTC)) == ["data", "build"]
+    assert problems(datetime(2026, 11, 20, 10, 47, tzinfo=UTC)) == [
+        "data",
+        "build",
+        "cakupan:1",
+        "cakupan:2",
+    ]
 
 
 def test_holidays_are_not_business_days():
@@ -76,10 +103,11 @@ def test_holidays_are_not_business_days():
 def test_lebaran_does_not_trigger_stale_alert():
     after_lebaran = datetime(2026, 3, 26, 10, 0, tzinfo=UTC)  # Kamis 26 Mar
     built = "2026-03-26T08:30:00+00:00"
-    res = evaluate(info("2026-03-17", built_at=built), after_lebaran, holidays=load_holidays())
+    data = info("2026-03-17", built_at=built)
+    res = evaluate(data, after_lebaran, max_business_days=3, holidays=load_holidays())
     assert res.ok, res.problems
     assert res.lag_business_days == 2
-    assert not evaluate(info("2026-03-17", built_at=built), after_lebaran).ok
+    assert not evaluate(data, after_lebaran, max_business_days=3).ok
 
 
 def meta(modern_ok: str = "2026-12-15", dibuat: str = "2026-12-18T12:00:00+00:00"):
@@ -102,9 +130,9 @@ def meta(modern_ok: str = "2026-12-15", dibuat: str = "2026-12-18T12:00:00+00:00
 def test_coverage_drop_detected_per_market():
     """Kejadian nyata: pasar modern 32 -> 19 provinsi sejak Rabu 16 Des 2026."""
     res = Freshness(ok=True)
-    check_coverage(res, meta(), date(2026, 12, 17))
+    check_coverage(res, meta(), date(2026, 12, 17), max_days=2)
     assert res.ok  # 2 hari kerja: bisa jadi hanya terlambat
-    check_coverage(res, meta(), date(2026, 12, 18))
+    check_coverage(res, meta(), date(2026, 12, 18), max_days=2)
     assert res.keys == ["cakupan:2"]
     assert "Pasar Modern menyusut" in res.problems[0] and "19 provinsi" in res.problems[0]
 

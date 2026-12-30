@@ -74,7 +74,7 @@ const judul = k.level === 1 ? `Harga ${k.nama} (rata-rata kategori)` : `Harga ${
 
 <Base
   title={judul}
-  description={`${judul} hari ini${utama ? ` ${rupiah(utama.h)}${satuan(k.satuan)}` : ""}: tren sejak ${tahunAwal}, perbandingan harga produsen sampai pasar, dan provinsi termurah-termahal. Data PIHPS Bank Indonesia.`}
+  description={`${judul} terbaru${utama ? ` ${rupiah(utama.h)}${satuan(k.satuan)}` : ""}: tren sejak ${tahunAwal}, perbandingan harga produsen sampai pasar, dan provinsi termurah-termahal. Data PIHPS Bank Indonesia.`}
   pilihan={id}
 >
   <div class="isi">

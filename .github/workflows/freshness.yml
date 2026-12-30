@@ -1,14 +1,14 @@
 name: freshness
 
 # F3: peringatan data basi. Membaca marts/_build.json di R2 (ditulis workflow transform) dan
-# gagal + kirim Telegram bila harga nasional pasar tradisional terbaru > 3 hari kerja lalu
-# atau build terakhir > 30 jam lalu, bila cakupan provinsi suatu jenis pasar menyusut > 2 hari
+# gagal + kirim Telegram bila harga nasional pasar tradisional terbaru > 8 hari kerja lalu
+# atau build terakhir > 8 hari lalu, bila cakupan provinsi suatu jenis pasar menyusut > 10 hari
 # kerja, atau bila situs yang tayang bukan build terbaru.
 # Terpisah dari transform agar tetap jalan walau
 # extract/transform berhenti terpicu. Lihat docs/PLAN.md (Monitoring & alerting).
 on:
   schedule:
-    - cron: "47 10 * * *" # 17.47 WIB, setelah extract pagi & sore (toleransi 3 hari kerja / 30 jam menyerap keterlambatan cron)
+    - cron: "47 10 * * *" # 17.47 WIB, tiap hari walau extract mingguan: situs tertahan & cron mati cepat ketahuan
   workflow_dispatch:
 
 permissions:

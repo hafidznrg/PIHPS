@@ -18,7 +18,7 @@ interface Props {
 }
 const { title, description, aktif, pilihan, tanah = false } = Astro.props;
 const meta = getMeta();
-const fullTitle = title === "Harga Pangan Hari Ini" ? `${title} · Data PIHPS` : `${title} · Harga Pangan`;
+const fullTitle = title === "Harga Pangan Terbaru" ? `${title} · Data PIHPS` : `${title} · Harga Pangan`;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const nav = [
   { id: "harga", label: "Harga", href: href() },
@@ -57,17 +57,18 @@ const nav = [
         ))}
       </nav>
     </header>
-    {/* Halaman statis tidak tahu dirinya basi: dibandingkan dengan jam pembaca. Pipeline jalan
-        setiap hari, jadi > 48 jam berarti pembaruan tertahan. */}
-    <p class="basi" id="spanduk-basi" role="status" data-dibuat={meta.dibuat_pada} hidden>
+    {/* Halaman statis tidak tahu dirinya basi: dibandingkan dengan jam pembaca. Yang diukur umur
+        harganya, bukan umur build: saat pengambilan data gagal, situs tetap dibangun ulang dengan
+        data lama. Pembaruan mingguan, jadi > 14 hari berarti ada yang terlewat. */}
+    <p class="basi" id="spanduk-basi" role="status" data-acuan={meta.tanggal_acuan} hidden>
       <span class="isi">
-        Situs ini belum diperbarui sejak {tanggalPanjang(meta.dibuat_pada.slice(0, 10))}. Harga terbaru mungkin sudah berbeda.
+        Harga di situs ini belum diperbarui sejak {tanggalPanjang(meta.tanggal_acuan)}. Harga terbaru mungkin sudah berbeda.
       </span>
     </p>
     <script is:inline>
       {
         const el = document.getElementById("spanduk-basi");
-        el.hidden = !(Date.now() - Date.parse(el.dataset.dibuat) > 48 * 3600 * 1000);
+        el.hidden = !(Date.now() - Date.parse(el.dataset.acuan) > 14 * 24 * 3600 * 1000);
       }
     </script>
     <main id="isi">

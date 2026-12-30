@@ -31,7 +31,7 @@ const nBahan = meta.komoditas.filter((k) => k.level === 2).length;
       <section class="tanya">
         <h2>Kapan diperbarui</h2>
         <div>
-          <p>Data diambil dari PIHPS setiap hari. PIHPS menerbitkan harga Senin sampai Jumat, jadi akhir pekan memakai harga terakhir.</p>
+          <p>Data diambil dari PIHPS seminggu sekali, setiap Minggu, untuk semua hari pasar yang baru terbit. Jadi harga di sini bisa tertinggal sekitar satu minggu. PIHPS menerbitkan harga Senin sampai Jumat.</p>
           <p>Terakhir diproses {tanggalBiasa(meta.dibuat_pada.slice(0, 10))}.</p>
         </div>
       </section>
@@ -64,7 +64,7 @@ const nBahan = meta.komoditas.filter((k) => k.level === 2).length;
         <h2>Apa batasnya</h2>
         <div>
           <p>Daftar wilayah mengikuti PIHPS: 34 provinsi, sebelum pemekaran Papua 2022. Beberapa "kota" di PIHPS sebenarnya kota pasar, ibu kota kabupaten.</p>
-          <p>Data kabupaten/kota baru dikumpulkan harian sejak November 2026. Tidak semua bahan tersedia di setiap jenis pasar dan wilayah, terutama di produsen.</p>
+          <p>Tidak semua bahan tersedia di setiap jenis pasar dan wilayah, terutama di produsen.</p>
           <p>Harga Eceran Tertinggi (HET) belum lengkap ditampilkan.</p>
         </div>
       </section>
