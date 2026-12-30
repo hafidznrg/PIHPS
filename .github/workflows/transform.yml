@@ -69,7 +69,7 @@ jobs:
           IN_PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.publish) }}
           IN_ALLOW_MISSING: ${{ inputs.allow_missing || '0' }}
         run: |
-          args=(--notify always --allow-missing "$IN_ALLOW_MISSING")
+          args=(--notify failure --allow-missing "$IN_ALLOW_MISSING")
           [ "$IN_PUBLISH" = "true" ] && args+=(--publish)
           uv run python -m pihps.transform run "${args[@]}"
 
@@ -100,5 +100,10 @@ jobs:
           URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           curl -sS -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
-            --data-urlencode "chat_id=${CHAT}" \
-            --data-urlencode "text=❌ Workflow ${GITHUB_WORKFLOW} gagal, timeout, atau dibatalkan sebelum laporan ditulis: ${URL}" > /dev/null
+            --data-urlencode "chat_id=${CHAT}" --data-urlencode "parse_mode=HTML" \
+            --data-urlencode "text=<b>❌ Harga baru belum tampil di situs</b>
+
+          <b>Berhenti di:</b> pengolahan data
+          <b>Dampak:</b> harga di situs tidak berubah
+          <b>Yang perlu Anda lakukan:</b> buka run dan lihat langkah yang merah" \
+            --data-urlencode "reply_markup={\"inline_keyboard\":[[{\"text\":\"Lihat run\",\"url\":\"${URL}\"}]]}" > /dev/null

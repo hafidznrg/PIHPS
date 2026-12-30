@@ -13,19 +13,23 @@ log() { echo "$(TZ=Asia/Jakarta date '+%F %T') $*"; }
 
 # Token lewat stdin agar tidak terlihat di daftar proses.
 alert() {
-  log "PERINGATAN: $*"
+  log "PERINGATAN: ${*//$'\n'/ }"
   if [[ -z ${TELEGRAM_BOT_TOKEN:-} || -z ${TELEGRAM_CHAT_ID:-} ]]; then return 0; fi
   printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$TELEGRAM_BOT_TOKEN" |
     curl -fsS -m 20 -o /dev/null -K - --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
-      --data-urlencode "text=❌ PIHPS extract (VPS): $*" || log 'Telegram gagal terkirim'
+      --data-urlencode 'parse_mode=HTML' --data-urlencode "text=$*" || log 'Telegram gagal terkirim'
 }
 
-# Extractor mengirim ringkasannya sendiri, sukses maupun gagal. Ini jaring pengaman untuk
-# kegagalan sebelum manifest akhir ditulis: git, uv, kredensial, timeout.
+# Extractor mengirim pesannya sendiri bila gagal; bila berhasil, kabar mingguan dikirim setelah
+# situs terbit (pihps.kabar). Ini jaring pengaman untuk kegagalan sebelum manifest akhir ditulis: git, uv, kredensial, timeout.
 on_exit() {
   local code=$?
   if ((code != 0)) && [[ ! -f $MANIFEST ]]; then
-    alert "berhenti sebelum selesai (kode $code), lihat log di VPS"
+    alert "<b>❌ Pengambilan harga terhenti</b>
+
+<b>Berhenti di:</b> VPS, sebelum pengambilan selesai (kode $code)
+<b>Dampak:</b> harga di situs tidak berubah
+<b>Yang perlu Anda lakukan:</b> masuk ke VPS, lihat ~/pihps-extract.log"
   fi
   log "selesai, kode $code"
 }
@@ -50,7 +54,7 @@ main() {
 
   local args=("$@")
   if ((${#args[@]} == 0)); then args=(--days 31); fi
-  timeout 3h uv run --no-sync python -m pihps.extract --notify always "${args[@]}"
+  timeout 3h uv run --no-sync python -m pihps.extract --notify failure "${args[@]}"
 }
 
 # Seluruh skrip dibaca dulu sebelum jalan, karena `git pull` bisa mengganti file ini.

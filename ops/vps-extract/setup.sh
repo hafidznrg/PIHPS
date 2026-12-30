@@ -41,7 +41,7 @@ r2 = R2Storage(R2Config.from_env())
 r2.put_json(key, {"diperiksa_pada": datetime.now(UTC).isoformat()})
 r2.get_json(key)
 print(f"R2: baca dan tulis berhasil ({key})")
-if not send_telegram("✅ PIHPS extract (VPS): R2 dan Telegram siap."):
+if not send_telegram("✅ <b>VPS siap mengambil harga</b>\nPenyimpanan dan Telegram berfungsi."):
     sys.exit("Telegram gagal, periksa token dan chat id")
 print("Telegram: pesan uji terkirim")
 PY
