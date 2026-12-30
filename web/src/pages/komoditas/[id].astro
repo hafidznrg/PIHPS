@@ -176,6 +176,8 @@ const judul = k.level === 1 ? `Harga ${k.nama} (rata-rata kategori)` : `Harga ${
                 nama: namaBahan(map.get(a)?.nama ?? a),
                 href: bahanHref(a),
                 harga: t?.harga ?? null,
+                tanggal: t && t.tanggal !== meta.tanggal_acuan ? t.tanggal : null,
+                acuan: meta.tanggal_acuan,
                 kanan: t ? selUbah(u, u ? persen(u.pct, { tanda: false }) : "") : undefined,
               }),
             ];

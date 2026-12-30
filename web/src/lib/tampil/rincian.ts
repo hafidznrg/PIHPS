@@ -52,6 +52,6 @@ export function rincian(d: DataRincian, p: PasarRincian, tahun: Rentang, nama: s
   });
   const bawah = html`${pembanding(p.h, p.w, p.b, p.y)}<div class="isi catatan lembut"><p>Grafik memakai rata-rata mingguan. Grafik tidak dimulai dari nol.${
     seri.bolong ? " Minggu tanpa data disambung dengan garis." : ""
-  }</p>${p.cakupan ? html`<p>${kalimatCakupan(p.cakupan)}</p>` : ""}</div>`;
+  }</p>${p.cakupan ? html`<p>${kalimatCakupan(p.cakupan, p.t)}</p>` : ""}</div>`;
   return { atas, grafik, bawah };
 }

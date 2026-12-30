@@ -45,9 +45,14 @@ export function pilihBawaan(calon: Calon[]): string | undefined {
   return [...aktif].sort((a, b) => skor(b) - skor(a))[0]?.id ?? calon[0]?.id;
 }
 
-/** Kalimat cakupan angka nasional: jujur bila tanggal terbaru ditahan. */
-export function kalimatCakupan(c: CakupanNasional | undefined): string {
+/**
+ * Kalimat cakupan angka nasional: jujur bila tanggal terbaru ditahan. `tanggal` = tanggal harga
+ * bahan itu; lebih lama dari cakupannya bila angka terbarunya tidak ada atau memuat salah input.
+ */
+export function kalimatCakupan(c: CakupanNasional | undefined, tanggal?: string): string {
   if (!c) return "";
+  if (tanggal && tanggal < c.tanggal)
+    return `Angka nasional bahan ini per ${tanggalBiasa(tanggal)}. Angka yang lebih baru belum ada, atau tidak dipakai karena memuat harga daerah yang diduga salah input.`;
   const dasar = `Angka nasional adalah rata-rata ${c.n_provinsi} provinsi per ${tanggalBiasa(c.tanggal)}.`;
   return c.tanggal_terbaru > c.tanggal
     ? `${dasar} Data ${tanggalBiasa(c.tanggal_terbaru)} belum dipakai karena baru ada dari ${c.n_provinsi_terbaru} provinsi.`
