@@ -530,7 +530,9 @@ def test_run_does_not_publish_when_raw_incomplete(tmp_path, monkeypatch):
     monkeypatch.setattr(transform, "dbt_build", lambda *a, **k: pytest.fail("tidak boleh build"))
     assert transform.main(args) == transform.EXIT_FAILED
     assert store.uploads == [] and store.deleted == []
-    assert "raw tidak lengkap" in sent[0] and "provinsi=13.json.gz" in sent[0]
+    assert (
+        "pengunduhan data mentah (1 dari" in sent[0].teks and "provinsi=13.json.gz" in sent[0].teks
+    )
     assert json.loads(report.read_text())["sync"]["files_missing"] == 1
 
     # izin eksplisit untuk file yang memang hilang permanen: lanjut ke build

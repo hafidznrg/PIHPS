@@ -11,6 +11,9 @@ API_PREFIX = f"{BASE_URL}/WebSite/TabelHarga"
 
 TZ_WIB = ZoneInfo("Asia/Jakarta")
 
+# Situs publik, dipakai tombol di pesan Telegram. Diakhiri "/".
+SITE_URL = "https://hafidznrg.github.io/PIHPS/"
+
 # price_type_id -> slug jenis pasar.
 # 1 terverifikasi dari HAR; 2-4 diasumsikan dari urutan menu, diverifikasi oleh probe.
 PRICE_TYPES: dict[int, str] = {

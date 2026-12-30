@@ -1,6 +1,6 @@
 # Rencana Project PIHPS Harga Pangan
 
-_Dokumen hidup. Terakhir diperbarui: 30 Des 2026 (extract pindah ke VPS Jakarta). Perbarui bagian **Status** dan **Log keputusan**
+_Dokumen hidup. Terakhir diperbarui: 30 Des 2026 (extract berjalan di VPS Jakarta). Perbarui bagian **Status** dan **Log keputusan**
 setiap kali fase selesai atau keputusan berubah._
 
 ## Ringkasan
@@ -21,7 +21,7 @@ mudah dipahami masyarakat awam.
 | Fase | Isi | Status |
 | --- | --- | --- |
 | F0 Fondasi | Repo, endpoint terdokumentasi, probe lolos 18/19 dari runner GitHub, R2 & Telegram siap | Selesai 1 Nov |
-| F1 Ingestion harian | Extractor raw + manifest, cron 10.23 WIB (ringan) + 15.23 WIB (penuh), ambil ulang 7 hari | Selesai 1 Nov (PR #1). Run e2e lolos: 685/685 request, 17 menit, 686 objek di R2, Telegram terkirim. Cron harian terbukti jalan: run terjadwal pertama 2 Nov ([run 41492692040](https://github.com/hafidznrg/PIHPS/actions/runs/41492692040)) lolos 685/685 request, 13.026 record, Telegram terkirim, lalu `transform` → `web` otomatis hijau — tetapi terpicu 17.36 UTC, ±9,5 jam setelah jadwal 08.00 UTC; sejak 3 Nov dua jadwal (lihat Log keputusan). **Sejak 28 Des runner GitHub ditolak firewall BI**; 30 Des beralih ke per komoditas & mingguan (PR #18) lalu pindah ke VPS Jakarta (`ops/vps-extract`); menunggu run nyata pertama di VPS |
+| F1 Ingestion harian | Extractor raw + manifest, cron 10.23 WIB (ringan) + 15.23 WIB (penuh), ambil ulang 7 hari | Selesai 1 Nov (PR #1). Run e2e lolos: 685/685 request, 17 menit, 686 objek di R2, Telegram terkirim. Cron harian terbukti jalan: run terjadwal pertama 2 Nov ([run 41492692040](https://github.com/hafidznrg/PIHPS/actions/runs/41492692040)) lolos 685/685 request, 13.026 record, Telegram terkirim, lalu `transform` → `web` otomatis hijau — tetapi terpicu 17.36 UTC, ±9,5 jam setelah jadwal 08.00 UTC; sejak 3 Nov dua jadwal (lihat Log keputusan). **Sejak 28 Des runner GitHub ditolak firewall BI**; 30 Des beralih ke per komoditas & mingguan (PR #18) lalu pindah ke VPS Jakarta (`ops/vps-extract`); run nyata pertama 30 Des: 127/127 request, 213 detik, 0 gagal, wilayah kosong 2,4%; situs tayang per 30 Des ([transform](https://github.com/hafidznrg/PIHPS/actions/runs/52699907436)) |
 | F2 Transformasi | dbt-duckdb: staging, marts, tes kualitas data | Selesai 2 Nov (PR #3). Data penuh: 8,74 juta baris staging 2017-06-01 → 2026-10-30, 203 wilayah; dbt 130 detik; 196 sel outlier ditandai; Parquet + 239 file serving di R2; Telegram terkirim |
 | F3 Alert & backfill | Kegagalan senyap, freshness check, backfill bertahap sejak 2017-06-01 | Selesai 2 Nov untuk nasional + provinsi: backfill 40/40 job, 15.940 request, 0 gagal, 403.985 record, 8,2 jam ([run 41371527499](https://github.com/hafidznrg/PIHPS/actions/runs/41371527499)); workflow `freshness` harian (PR #3). Backfill kab/kota selesai 4 Nov 05.27 UTC ([run 41599876428](https://github.com/hafidznrg/PIHPS/actions/runs/41599876428)): 40/40 job jalan, 47.358 request, 2 gagal (produsen 2017), 7.366 kosong, 883.179 record, 460,5 MB mentah, 21,3 jam, daftar kab/kota kondisi sekarang. Transform sesudahnya OOM (12,4/12,4 GiB) sampai diperbaiki 5 Nov (lihat Log keputusan); run uji dari branch ([run 41944489711](https://github.com/hafidznrg/PIHPS/actions/runs/41944489711)) lolos: 27,8 juta baris staging, 205 wilayah, dbt 243 detik |
 | F4 Web visualisasi | Harga hari ini, peta provinsi, tren, perbandingan HET | Selesai 2 Nov (PR #3): tayang di <https://hafidznrg.github.io/PIHPS/>; deploy pertama dari `main` sukses (240 halaman, kontrak & 14 e2e data nyata lolos). 3 Nov: perbaikan kecepatan, beranda berhierarki insight, dan peta SVG tanpa distorsi (PR branch `claude/magical-wright-nuumv7`). Berikutnya: HET (menunggu sumber nilai). 28 Des: desain ulang "Simpel" (branch `claude/web-simpel`, belum di-deploy) |
@@ -169,7 +169,7 @@ Detail layout raw: `docs/raw-layout.md`; detail model & tes: `transform/README.m
 | Cakupan menyusut | `freshness`: tanggal terakhir dengan ≥ 80% provinsi biasanya tertinggal > 10 hari kerja, per jenis pasar | Run gagal + Telegram |
 | Situs tertahan | `freshness` membandingkan `meta.json` yang tayang dengan R2 (toleransi 3 jam); pembaca melihat spanduk bila tanggal acuan harganya > 14 hari lalu | Run gagal + Telegram |
 | Semua cron GitHub mati | Ping `freshness` ke healthchecks.io lewat secret opsional `HEALTHCHECK_URL` (**belum dipasang**) | Email/Telegram dari healthchecks.io |
-| Cron tidak jalan | Ringkasan mingguan dari VPS (selalu dikirim, sukses maupun gagal) tidak masuk; `freshness` menyusul dari umur data (> 8 hari kerja) | Ketiadaan pesan, lalu Telegram |
+| Cron tidak jalan | Transform mingguan selesai tanpa harga baru dan tanpa manifest extract dalam 2 hari terakhir (`pihps.kabar`); `freshness` menyusul dari umur data (> 8 hari kerja) | Telegram Minggu malam: "Tidak ada pengambilan data minggu ini" |
 | Kualitas data | dbt tests: unik, not null, relationships, harga raw terparse (error); rentang harga wajar, lonjakan, kelengkapan nasional (warn) | Error: workflow `transform` gagal, publish dibatalkan, Telegram. Warn: tetap publish, ⚠️ di Telegram hanya bila jumlah barisnya bertambah dibanding build terakhir |
 
 `freshness` mengirim Telegram saat masalahnya baru, saat pulih, dan sebagai pengingat tiap 7 hari
@@ -206,9 +206,9 @@ kasus GitHub menonaktifkan cron setelah 60 hari tanpa aktivitas repo.
 | --- | --- |
 | Endpoint PIHPS berubah/hilang | Validasi respons + alert; raw lama aman; dokumentasi endpoint |
 | BI menambah proteksi bot (**terjadi sejak 28 Des 2026**: runner GitHub ditolak) | User-Agent jujur, jeda 1,5 detik, 127 request/minggu, berhenti saat ditolak; minta izin BI. Extract dari VPS Jakarta milik pemilik (satu IP tetap); bila ditolak juga, berhenti. Tanpa proxy atau rotasi IP |
-| Scheduled workflow nonaktif setelah 60 hari tanpa aktivitas repo | Freshness check + ringkasan mingguan; commit berkala |
+| Scheduled workflow nonaktif setelah 60 hari tanpa aktivitas repo | Freshness check + kabar mingguan; commit berkala |
 | R2 > 10 GB | Raw gzip; dipantau |
-| Jadwal GitHub Actions terlambat berjam-jam (terukur ±9,5 jam, 2 Nov) | Extract memakai cron VPS; transform mingguan di menit bukan :00; freshness bertoleransi 8 hari kerja & 8 hari; Telegram run mingguan jadi heartbeat |
+| Jadwal GitHub Actions terlambat berjam-jam (terukur ±9,5 jam, 2 Nov) | Extract memakai cron VPS; transform mingguan di menit bukan :00; freshness bertoleransi 8 hari kerja & 8 hari; kabar mingguan di Telegram jadi heartbeat |
 | Kredit cloud habis 5 Nov | Kerjakan F1–F3 dulu; sisanya kuota paket |
 | Data aneh (Modern = Tradisional, NULL di 2017) | Cek di staging; dokumentasikan keterbatasan di web |
 
@@ -288,3 +288,5 @@ kasus GitHub menonaktifkan cron setelah 60 hari tanpa aktivitas repo.
 | 30 Des 2026 | Spanduk situs mengukur umur harga (tanggal acuan), bukan umur build | Saat extract gagal, transform & web tetap membangun ulang, sehingga spanduk lama tidak pernah muncul walau harganya basi (28-30 Des) |
 | 30 Des 2026 | Extract mingguan pindah ke cron VPS Jakarta milik pemilik (`ops/vps-extract`), menulis langsung ke R2; workflow `extract` tinggal manual | Diputuskan pemilik project. VPS diterima API PIHPS (diuji 30 Des), runner GitHub ditolak. User-Agent tetap jujur dan bebannya tetap 127 request/minggu. Bukan self-hosted runner karena repo publik. Bila VPS ditolak juga, tidak berpindah IP lagi (JISDOR memakai IP yang sama) |
 | 30 Des 2026 | `transform` punya jadwal sendiri (Minggu 18.17 WIB), tidak dipicu dari VPS | VPS tidak perlu menyimpan token GitHub. Konsekuensi: VPS yang mati terlihat dari umur data, bukan umur build |
+| 30 Des 2026 | Pesan Telegram ditulis untuk pembaca grup: "Kabar harga" (bahan yang paling turun & naik) sekali seminggu setelah situs terbit, "Poin utama" (dampak, tindakan, detail terlipat) untuk masalah. Extract & transform yang berhasil tidak mengirim pesan sendiri | Diputuskan pemilik project dari mockup (`mockups/pesan-bot.html`). Dua pesan teknis per run sulit dibaca. Laporan teknis tetap ada di log dan step summary |
+| 30 Des 2026 | Kabar terakhir dicatat di R2 (`monitoring/kabar.json`); hanya transform terjadwal atau manual yang memicunya | Build ulang karena perubahan kode tidak mengirim kabar yang sama dua kali |

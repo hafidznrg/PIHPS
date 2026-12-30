@@ -200,7 +200,7 @@ def wired(monkeypatch):
 
     monkeypatch.setattr(config.R2Config, "from_env", classmethod(lambda cls: None))
     monkeypatch.setattr(storage, "R2Storage", Store)
-    monkeypatch.setattr(notify, "send_telegram", lambda text: sent.append(text) or True)
+    monkeypatch.setattr(notify, "send_telegram", lambda text, **kw: sent.append(text) or True)
     monkeypatch.setattr(freshness, "ping_healthcheck", pings.append)
     return objects, sent, pings
 
@@ -209,11 +209,11 @@ def test_main_sends_same_problem_once_then_recovery(wired):
     objects, sent, pings = wired
     assert freshness.main(["--state"]) == 1
     assert freshness.main(["--state"]) == 1  # tetap merah, tetapi tidak berulang di Telegram
-    assert len(sent) == 1 and "Pasar Modern" in sent[0]
+    assert len(sent) == 1 and "Harga pasar modern belum lengkap" in sent[0]
     objects[SERVING_META_KEY]["cakupan_nasional"].pop()
     objects[SERVING_META_KEY]["jenis_pasar"].pop()
     assert freshness.main(["--state"]) == 0
-    assert len(sent) == 2 and "Pulih: cakupan:2" in sent[1]
+    assert len(sent) == 2 and "sudah normal lagi" in sent[1] and "pasar modern" in sent[1]
     assert freshness.main(["--state"]) == 0
     assert len(sent) == 2
     assert pings == [1, 1, 0, 0]

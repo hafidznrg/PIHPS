@@ -36,7 +36,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-from pihps.extract import GRID_ENDPOINTS, RAW_PREFIX, git_sha, to_telegram_html
+from pihps.extract import GRID_ENDPOINTS, RAW_PREFIX, git_sha
+from pihps.pesan import (
+    TES_HARGA,
+    Pesan,
+    acuan_tayang,
+    pesan_transform_gagal,
+    pesan_transform_peringatan,
+    pesan_transform_sukses,
+)
 
 log = logging.getLogger("transform")
 
@@ -478,6 +486,11 @@ def profile_outputs(db_path: Path) -> dict[str, Any]:
     return out
 
 
+def new_warnings(build: BuildResult, known: dict[str, int]) -> list[dict[str, Any]]:
+    """Peringatan yang jumlah barisnya bertambah dibanding build terakhir yang dipublish."""
+    return [w for w in build.warnings if (w["failures"] or 0) > known.get(w["unique_id"], 0)]
+
+
 def format_report(
     sync: SyncStats | None,
     build: BuildResult,
@@ -488,7 +501,7 @@ def format_report(
     """`known_warnings` {tes: jumlah baris} dari build terakhir yang dipublish: peringatan yang
     tidak bertambah cukup disebut jumlahnya, supaya ⚠️ hanya berarti ada yang baru."""
     known = known_warnings or {}
-    fresh = [w for w in build.warnings if (w["failures"] or 0) > known.get(w["unique_id"], 0)]
+    fresh = new_warnings(build, known)
     icon = "✅" if build.success else "❌"
     if build.success and fresh:
         icon = "⚠️"
@@ -562,7 +575,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--source", choices=["r2", "local"], default="r2")
     p_run.add_argument("--publish", action="store_true", help="unggah hasil ke R2 bila lolos")
     p_run.add_argument(
-        "--notify", choices=["failure", "always", "never"], default="failure", help="Telegram"
+        "--notify",
+        choices=["failure", "always", "never"],
+        default="failure",
+        help="Telegram; failure = gagal, atau ada peringatan baru di luar harga janggal "
+        "(harga janggal ada di kabar mingguan, pihps.kabar)",
     )
     p_run.add_argument(
         "--allow-missing",
@@ -582,11 +599,11 @@ def _store() -> RemoteStore:
     return R2Storage(R2Config.from_env())
 
 
-def _notify(report: str) -> None:
+def _notify(pesan: Pesan) -> None:
     from pihps.notify import send_telegram
 
     try:
-        sent = send_telegram(to_telegram_html(report))
+        sent = send_telegram(pesan.teks, tombol=pesan.tombol)
         log.info("notifikasi Telegram %s", "terkirim" if sent else "TIDAK terkirim")
     except Exception as exc:  # noqa: BLE001 - notifikasi tidak boleh mengubah exit code
         log.error("notifikasi Telegram gagal: %s", exc)
@@ -611,7 +628,13 @@ def _fail_incomplete_raw(sync: SyncStats, args: argparse.Namespace) -> int:
         json.dumps({"sync": sync.as_dict(), "error": "raw tidak lengkap"}, indent=2)
     )
     if args.notify != "never":
-        _notify(report)
+        _notify(
+            pesan_transform_gagal(
+                f"pengunduhan data mentah ({n} dari {sync.files_wanted} file gagal)",
+                sync.files_missing[:8],
+                acuan=acuan_tayang(_store()),
+            )
+        )
     return EXIT_FAILED
 
 
@@ -705,8 +728,27 @@ def cmd_run(args: argparse.Namespace) -> int:
         )
     )
     ok = build.success and not serving_error and not publish_error
-    if args.notify == "always" or (args.notify == "failure" and not ok):
-        _notify(report)
+    if args.notify != "never":
+        # dibaca setelah publish: gagal = tanggal lama, sukses = tanggal baru
+        acuan = acuan_tayang(_store()) if args.source == "r2" else None
+        baru = [
+            w
+            for w in new_warnings(build, known_warnings or {})
+            if not w["unique_id"].startswith(TES_HARGA)
+        ]
+        if not build.success:
+            galat = [f"{e['unique_id']}: {(e.get('message') or '')[:200]}" for e in build.errors]
+            _notify(pesan_transform_gagal("pengolahan dan pemeriksaan data", galat, acuan=acuan))
+        elif serving_error:
+            _notify(
+                pesan_transform_gagal("penyusunan data situs", [serving_error[:600]], acuan=acuan)
+            )
+        elif publish_error:
+            _notify(pesan_transform_gagal("penyimpanan ke R2", [publish_error[:600]], acuan=acuan))
+        elif baru and published:
+            _notify(pesan_transform_peringatan(baru, acuan=acuan))
+        elif args.notify == "always":
+            _notify(pesan_transform_sukses(acuan))
     return EXIT_OK if ok else EXIT_FAILED
 
 
