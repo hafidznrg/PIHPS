@@ -17,10 +17,20 @@ models:
           config:
             where: "path is not null and ok"
 
+  - name: stg_pihps__harga_komoditas_raw
+    description: >
+      GetGridDataKomoditas format panjang: satu baris per file raw x wilayah x tanggal. Nama
+      wilayah dipetakan ke id lewat snapshot referensi.
+    columns:
+      - name: tanggal
+        data_tests: [not_null]
+      - name: level_wilayah
+        data_tests: [not_null]
+
   - name: stg_pihps__harga_raw
     description: >
-      GetGridDataDaerah format panjang sebelum dedup: satu baris per file raw x komoditas x
-      tanggal. Dipakai oleh tes parsing dan audit revisi.
+      Kedua bentuk respons harga dalam format panjang sebelum dedup: satu baris per file raw x
+      wilayah x komoditas x tanggal. Dipakai oleh tes parsing dan audit revisi.
     columns:
       - name: tanggal
         data_tests: [not_null]

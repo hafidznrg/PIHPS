@@ -87,6 +87,7 @@ def test_wanted_files_skips_failed_and_empty_grid():
             {"path": "a", "endpoint": "GetGridDataDaerah", "ok": True, "records": 31},
             {"path": "b", "endpoint": "GetGridDataDaerah", "ok": True, "records": 0},
             {"path": None, "endpoint": "GetGridDataDaerah", "ok": False, "records": None},
+            {"path": "d", "endpoint": "GetGridDataKomoditas", "ok": True, "records": 0},
             {"path": "c", "endpoint": "GetRefRegency", "ok": True, "records": 0},
             {"path": "d", "endpoint": "GetRefProvince", "ok": False, "records": 34},
         ]
@@ -392,6 +393,59 @@ def test_renamed_commodity_keeps_one_row_per_id(tmp_path):
             where nama_komoditas like 'Telur Ayam Ras%' and level_komoditas = 2 order by 1""",
     )
     assert [n for _, n in rows] == ["Telur Ayam Ras Segar"] * 2 + ["Telur Ayam Ras"] * 3
+
+
+def test_both_response_shapes_give_identical_prices(tmp_path):
+    """Data lama per wilayah + data baru per komoditas = isi yang sama, dan versi baru menang."""
+    span = dict(start=date(2026, 10, 26), end=date(2026, 10, 30), price_types=[1, 2])
+    levels = ["nasional", "provinsi", "kabkota"]
+    old = dict(run_id="20261030T150000", ingest_date=date(2026, 10, 30), levels=levels, **span)
+    revised = {("Beras", "30/10/2026"): "16,600", ("Beras", "29/10/2026"): "-"}
+    m = write_run(tmp_path / "wilayah", **old)
+    assert m["status"] == "success" or m["summary"]["failed"] == 0
+    write_run(tmp_path / "wilayah", **{**old, "run_id": "20261101T150000"}, overrides=revised)
+    write_run(tmp_path / "komoditas", **old)
+    write_run(
+        tmp_path / "komoditas",
+        **{**old, "run_id": "20261101T150000"},
+        overrides=revised,
+        per="komoditas",
+    )
+    cols = """tanggal, jenis_pasar_id, level_wilayah, kode_wilayah, provinsi_id, kabkota_id,
+              kode_bps_provinsi, kode_bps_kabkota, komoditas_id, nama_komoditas,
+              level_komoditas, harga, harga_raw, _run_id"""
+    result = {}
+    for name in ("wilayah", "komoditas"):
+        root = tmp_path / name
+        res = dbt_build(root, root / "out", root / "pihps.duckdb")
+        assert res.success, res.errors
+        assert not any("wilayah_terpetakan" in w["unique_id"] for w in res.warnings)
+        result[name] = query(root, f"select {cols} from {STG} order by all")
+    assert len(result["komoditas"]) > 10_000
+    assert result["komoditas"] == result["wilayah"]
+    assert {r[-1] for r in result["komoditas"]} == {"20261101T150000"}
+
+
+def test_unmapped_region_warns_and_keeps_building(tmp_path):
+    """Nama wilayah tanpa snapshot referensi tidak boleh menahan data wilayah lain."""
+    write_run(
+        tmp_path,
+        "20261101T150000",
+        date(2026, 11, 1),
+        start=date(2026, 10, 28),
+        end=date(2026, 10, 30),
+        price_types=[1],
+        levels=["nasional", "provinsi", "kabkota"],
+        per="komoditas",  # kab/kota dikenal seed, jadi GetRefRegency tidak diambil
+    )
+    res = dbt_build(tmp_path, tmp_path / "out", tmp_path / "pihps.duckdb")
+    assert res.success, res.errors
+    [w] = [w for w in res.warnings if "wilayah_terpetakan" in w["unique_id"]]
+    assert w["failures"] == 2  # Kota Bandung & Kota Jakarta Pusat
+    assert query(
+        tmp_path,
+        f"select level_wilayah, count(distinct kode_wilayah) from {STG} group by 1 order by 1",
+    ) == [("nasional", 1), ("provinsi", 34)]
 
 
 def test_report_marks_only_new_warnings():
