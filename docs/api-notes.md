@@ -64,6 +64,42 @@ Respons berformat **lebar**, satu kolom per tanggal, harga sebagai string ber-pe
   jadi jumlah baris bervariasi 0–31. Wilayah tanpa data sama sekali mengembalikan
   `{"data":[{}]}` (11 byte) dengan HTTP 200.
 
+## Endpoint harga: `GetGridDataKomoditas` (dipakai extractor sejak Des 2026)
+
+Satu komoditas untuk **semua wilayah** dalam satu respons. Dipakai halaman `.../*Komoditas`.
+
+| Parameter | Nilai |
+|---|---|
+| `price_type_id` | 1-4, sama seperti di atas |
+| `comcat_id` | **satu** id `cat_x`/`com_x`; `com_1,com_2` mengembalikan satu seri gabungan |
+| `province_id`, `regency_id` | kosong = semua |
+| `showKota` | `true` = baris kab/kota ikut |
+| `showPasar` | `false` |
+| `tipe_laporan`, `start_date`, `end_date` | sama seperti `GetGridDataDaerah` |
+
+```json
+{"data": [
+  {"no": "I", "name": "Semua Provinsi", "level": 0, "21/12/2026": "15,100"},
+  {"no": "II", "name": "Aceh", "level": 1, "21/12/2026": "15,100", "24/12/2026": "-"},
+  {"no": 1, "name": "Kota Banda Aceh", "level": 2, "21/12/2026": "15,000", "24/12/2026": "-"}
+]}
+```
+
+- `level`: 0 = nasional, 1 = provinsi, 2 = kab/kota. Baris kab/kota mengikuti baris provinsinya.
+- Hanya ada **nama** wilayah, tanpa id. Nama unik di dalam provinsi (dicek ke 171 kab/kota).
+- Wilayah tanpa data untuk komoditas itu tidak muncul sebagai baris.
+- Rentang 31 hari ±1 detik, 34-66 KB (tradisional 132 baris, produsen 67 baris).
+- Diuji 30 Des 2026 terhadap data yang sudah tersimpan (28 Nov-23 Des): 4.002 dari 4.002 harga
+  sama persis (`com_1` & `cat_1` pasar tradisional, `com_1` produsen).
+
+## Pemblokiran (sejak 28 Des 2026)
+
+Firewall BI membalas **HTTP 200** berisi halaman HTML "Akses Ditolak ... Support ID" ke runner
+GitHub. Pada 28 Des dua runner masing-masing lolos 9 request lalu ditolak; sejak 29 Des ditolak
+mulai request pertama, di beberapa region. Dari IP rumah di Indonesia dengan User-Agent yang sama,
+API tetap menjawab, jadi yang ditolak tampaknya IP cloud. `PihpsClient` mengenali halaman ini
+(`PihpsBlocked`) dan tidak mencoba ulang.
+
 `GetChartDaerah` memakai parameter yang sama dan dipakai untuk mode grafis.
 
 ## Temuan probe (run 1 Nov 2026, runner `ubuntu-latest`)

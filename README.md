@@ -1,6 +1,6 @@
 # PIHPS Harga Pangan
 
-Pipeline data end-to-end untuk harga pangan strategis Indonesia: pengambilan data harian dari
+Pipeline data end-to-end untuk harga pangan strategis Indonesia: pengambilan harga harian dari
 PIHPS Nasional (Bank Indonesia), penyimpanan di data lake, transformasi dengan dbt + DuckDB,
 sampai visualisasi web yang mudah dipahami masyarakat umum.
 
@@ -10,7 +10,7 @@ sampai visualisasi web yang mudah dipahami masyarakat umum.
 ## Arsitektur (rencana)
 
 ```
-GitHub Actions (cron harian)
+GitHub Actions (cron mingguan)
   └─ extractor (Python/httpx) ──► R2 raw/      JSON asli, immutable, + manifest
         └─ dbt-duckdb         ──► R2 staging/  Parquet bersih, ter-dedup
                               ──► R2 marts/    model dimensional
@@ -22,7 +22,7 @@ GitHub Actions (cron harian)
 
 - [x] Identifikasi sumber & endpoint — lihat [docs/api-notes.md](docs/api-notes.md)
 - [x] Probe akses dari GitHub Actions (lihat temuan di docs/api-notes.md)
-- [x] Extractor harian → raw — lihat [docs/raw-layout.md](docs/raw-layout.md)
+- [x] Extractor → raw (mingguan, ±127 request) — lihat [docs/raw-layout.md](docs/raw-layout.md)
 - [x] Staging & marts (dbt-duckdb) — lihat [transform/README.md](transform/README.md)
 - [x] Alerting & freshness
 - [x] Backfill historis nasional + provinsi (kab/kota menyusul)
@@ -41,7 +41,7 @@ uv run python -m pihps.transform run --source local --raw-dir data
 uv run python -m pihps.serving demo --dest web/public/data && (cd web && npm ci && npm run dev)
 uv run python -m pihps.probe   # butuh env R2_* dan TELEGRAM_* untuk cek lengkap
 
-# Extractor: default 7 hari terakhir s.d. hari ini (WIB), 4 jenis pasar, semua level
+# Extractor: default 31 hari terakhir s.d. hari ini (WIB), 4 jenis pasar, semua level
 uv run python -m pihps.extract                      # tulis ke R2 (butuh env R2_*)
 uv run python -m pihps.extract --local-dir data/    # tulis ke disk lokal, tanpa R2
 uv run python -m pihps.extract --start 2017-06-01 --end 2017-12-31 \
@@ -50,10 +50,10 @@ uv run python -m pihps.extract --start 2017-06-01 --end 2017-12-31 \
 
 Exit code 1 bila ada wilayah yang gagal, silent failure (respons nasional pasar tradisional
 kosong, atau (gagal + kosong) / request harga > 10%), atau manifest gagal ditulis; 2 untuk
-argumen tidak valid. Workflow [`extract`](.github/workflows/extract.yml) berjalan dua kali sehari:
-10.23 WIB run ringan nasional + provinsi (Telegram hanya bila gagal) dan 15.23 WIB run penuh
-termasuk kab/kota (ringkasan Telegram selalu dikirim). Dua jadwal ini menyerap keterlambatan
-cron GitHub yang bisa berjam-jam.
+argumen tidak valid. Workflow [`extract`](.github/workflows/extract.yml) berjalan
+setiap Minggu 15.23 WIB dan mengambil 31 hari terakhir dengan ±127 request (satu per komoditas
+per jenis pasar); ringkasan Telegram selalu dikirim. Bila firewall BI menolak akses, run berhenti
+pada penolakan pertama (exit code 3).
 
 Backfill historis: workflow [`backfill`](.github/workflows/backfill.yml) (manual) menjalankan
 matriks `jenis_pasar × tahun` secara berurutan lalu mengirim satu ringkasan ke Telegram.

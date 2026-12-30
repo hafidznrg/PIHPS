@@ -1,6 +1,6 @@
 # Rencana Project PIHPS Harga Pangan
 
-_Dokumen hidup. Terakhir diperbarui: 28 Des 2026 (desain ulang situs "Simpel"). Perbarui bagian **Status** dan **Log keputusan**
+_Dokumen hidup. Terakhir diperbarui: 30 Des 2026 (ambil per komoditas, jadwal mingguan). Perbarui bagian **Status** dan **Log keputusan**
 setiap kali fase selesai atau keputusan berubah._
 
 ## Ringkasan
@@ -21,7 +21,7 @@ mudah dipahami masyarakat awam.
 | Fase | Isi | Status |
 | --- | --- | --- |
 | F0 Fondasi | Repo, endpoint terdokumentasi, probe lolos 18/19 dari runner GitHub, R2 & Telegram siap | Selesai 1 Nov |
-| F1 Ingestion harian | Extractor raw + manifest, cron 10.23 WIB (ringan) + 15.23 WIB (penuh), ambil ulang 7 hari | Selesai 1 Nov (PR #1). Run e2e lolos: 685/685 request, 17 menit, 686 objek di R2, Telegram terkirim. Cron harian terbukti jalan: run terjadwal pertama 2 Nov ([run 41492692040](https://github.com/hafidznrg/PIHPS/actions/runs/41492692040)) lolos 685/685 request, 13.026 record, Telegram terkirim, lalu `transform` → `web` otomatis hijau — tetapi terpicu 17.36 UTC, ±9,5 jam setelah jadwal 08.00 UTC; sejak 3 Nov dua jadwal (lihat Log keputusan) |
+| F1 Ingestion harian | Extractor raw + manifest, cron 10.23 WIB (ringan) + 15.23 WIB (penuh), ambil ulang 7 hari | Selesai 1 Nov (PR #1). Run e2e lolos: 685/685 request, 17 menit, 686 objek di R2, Telegram terkirim. Cron harian terbukti jalan: run terjadwal pertama 2 Nov ([run 41492692040](https://github.com/hafidznrg/PIHPS/actions/runs/41492692040)) lolos 685/685 request, 13.026 record, Telegram terkirim, lalu `transform` → `web` otomatis hijau — tetapi terpicu 17.36 UTC, ±9,5 jam setelah jadwal 08.00 UTC; sejak 3 Nov dua jadwal (lihat Log keputusan). **Sejak 28 Des runner GitHub ditolak firewall BI**; 30 Des beralih ke per komoditas & mingguan (kode siap, menunggu run nyata yang berhasil) |
 | F2 Transformasi | dbt-duckdb: staging, marts, tes kualitas data | Selesai 2 Nov (PR #3). Data penuh: 8,74 juta baris staging 2017-06-01 → 2026-10-30, 203 wilayah; dbt 130 detik; 196 sel outlier ditandai; Parquet + 239 file serving di R2; Telegram terkirim |
 | F3 Alert & backfill | Kegagalan senyap, freshness check, backfill bertahap sejak 2017-06-01 | Selesai 2 Nov untuk nasional + provinsi: backfill 40/40 job, 15.940 request, 0 gagal, 403.985 record, 8,2 jam ([run 41371527499](https://github.com/hafidznrg/PIHPS/actions/runs/41371527499)); workflow `freshness` harian (PR #3). Backfill kab/kota selesai 4 Nov 05.27 UTC ([run 41599876428](https://github.com/hafidznrg/PIHPS/actions/runs/41599876428)): 40/40 job jalan, 47.358 request, 2 gagal (produsen 2017), 7.366 kosong, 883.179 record, 460,5 MB mentah, 21,3 jam, daftar kab/kota kondisi sekarang. Transform sesudahnya OOM (12,4/12,4 GiB) sampai diperbaiki 5 Nov (lihat Log keputusan); run uji dari branch ([run 41944489711](https://github.com/hafidznrg/PIHPS/actions/runs/41944489711)) lolos: 27,8 juta baris staging, 205 wilayah, dbt 243 detik |
 | F4 Web visualisasi | Harga hari ini, peta provinsi, tren, perbandingan HET | Selesai 2 Nov (PR #3): tayang di <https://hafidznrg.github.io/PIHPS/>; deploy pertama dari `main` sukses (240 halaman, kontrak & 14 e2e data nyata lolos). 3 Nov: perbaikan kecepatan, beranda berhierarki insight, dan peta SVG tanpa distorsi (PR branch `claude/magical-wright-nuumv7`). Berikutnya: HET (menunggu sumber nilai). 28 Des: desain ulang "Simpel" (branch `claude/web-simpel`, belum di-deploy) |
@@ -58,7 +58,7 @@ F1–F3 diprioritaskan selama kredit sesi cloud Claude Code masih ada (habis 5 N
 flowchart LR
   P[PIHPS Nasional<br/>API JSON] --> E
   subgraph GA[GitHub Actions]
-    E[Extractor Python<br/>cron harian] 
+    E[Extractor Python<br/>cron mingguan] 
     D[dbt + DuckDB<br/>transformasi & tes]
     C[Tes & freshness]
   end
@@ -144,8 +144,8 @@ Temuan F2 (staging penuh pasar tradisional 2017–2026, 3,15 juta baris):
 | Marts | `marts/` | Parquet | `fct_harga_harian/tahun=…/`, `dim_wilayah` (SCD2), `dim_komoditas` (+HET), `dim_pasar`, `dim_tanggal`, `_build.json` |
 | Serving | `serving/` | JSON kecil berkontrak (JSON Schema + batas ukuran) | `meta.json`, `wilayah/<kode>.json`, `peta/<jenis_pasar>.json`, `tren/<komoditas>.json`; dibangun model dbt `srv_*`, ditulis `pihps.serving` |
 
-Kunci unik staging: `tanggal × jenis_pasar × kode_wilayah × komoditas_id`. Run harian mengambil
-ulang 7 hari terakhir; dedup memilih `_ingested_at` terbaru sehingga revisi BI ikut tertangkap.
+Kunci unik staging: `tanggal × jenis_pasar × kode_wilayah × komoditas_id`. Run mingguan mengambil
+ulang 31 hari terakhir; dedup memilih `_ingested_at` terbaru sehingga revisi BI ikut tertangkap.
 `kode_wilayah` = kunci natural PIHPS (`nasional`, `prov-<id>`, `kab-<id>`); kode BPS jadi atribut.
 Detail layout raw: `docs/raw-layout.md`; detail model & tes: `transform/README.md`.
 
@@ -155,18 +155,19 @@ Detail layout raw: `docs/raw-layout.md`; detail model & tes: `transform/README.m
 | --- | --- | --- |
 | Workflow gagal / crash / timeout | `if: failure() \|\| cancelled()` (`failure()` saja tidak berjalan saat timeout) | Telegram + link run |
 | Kegagalan senyap | Nasional pasar tradisional kosong, atau (gagal + kosong) / request harga > 10% di pasar tradisional atau pedagang besar (pasar modern & produsen: peringatan) | Run berstatus gagal |
-| Server BI terganggu | 503, redirect, koneksi putus, atau halaman HTML | Dicoba 4 kali per request; 10 gagal beruntun = tunggu 5/15/30 menit lalu lanjut; satu putaran ulang di akhir. Baru merah bila tetap gagal |
+| Server BI terganggu | 503, redirect, koneksi putus, atau halaman HTML gangguan | Dicoba 4 kali per request; 10 gagal beruntun = tunggu 5/15/30 menit lalu lanjut; satu putaran ulang di akhir. Baru merah bila tetap gagal |
+| Diblokir firewall BI | Halaman "Akses Ditolak" (HTTP 200) | Run berhenti pada penolakan pertama tanpa mencoba ulang (exit 3), Telegram memuat Support ID |
 | Run extract mati di tengah | Manifest berkala ±2 menit (`status: running`) | Telegram; file yang sudah tersimpan tetap diolah `transform` |
 | Tanggal bolong | Tes dbt `assert_tanggal_tidak_bolong` (hari kerja tanpa harga nasional, > 7 hari lalu) | Warn; ⚠️ bila bertambah. Run Minggu mengambil ulang 31 hari |
 | Tampilan situs rusak karena data | Tes e2e selain `@smoke` pada data nyata | Situs tetap terbit, run `web` merah, Telegram saat baru mulai gagal |
 | Daftar wilayah menyusut | Provinsi < 34, atau kab/kota per jenis pasar < 95% dari biasanya (110/78/75/143) | Run extract gagal; wilayah yang tersisa tetap disimpan |
 | Raw tidak lengkap | Ada file raw di manifest yang gagal diunduh setelah dicoba ulang | Transform gagal sebelum build, tidak ada yang dipublish, Telegram |
 | Isi R2 campuran dua build | sha256 file tidak cocok dengan `serving/_publish.json` setelah 5 percobaan | Build web gagal, situs lama dipertahankan, Telegram |
-| Data basi | Workflow `freshness` (17.47 WIB): harga nasional pasar tradisional terbaru > 3 hari kerja (di luar libur nasional & cuti bersama), atau `marts/_build.json` > 30 jam | Run gagal + Telegram |
-| Cakupan menyusut | `freshness`: tanggal terakhir dengan ≥ 80% provinsi biasanya tertinggal > 2 hari kerja, per jenis pasar | Run gagal + Telegram |
-| Situs tertahan | `freshness` membandingkan `meta.json` yang tayang dengan R2 (toleransi 3 jam); pembaca melihat spanduk bila situs > 48 jam tidak diperbarui | Run gagal + Telegram |
+| Data basi | Workflow `freshness` (17.47 WIB): harga nasional pasar tradisional terbaru > 8 hari kerja (di luar libur nasional & cuti bersama), atau `marts/_build.json` > 8 hari | Run gagal + Telegram |
+| Cakupan menyusut | `freshness`: tanggal terakhir dengan ≥ 80% provinsi biasanya tertinggal > 10 hari kerja, per jenis pasar | Run gagal + Telegram |
+| Situs tertahan | `freshness` membandingkan `meta.json` yang tayang dengan R2 (toleransi 3 jam); pembaca melihat spanduk bila tanggal acuan harganya > 14 hari lalu | Run gagal + Telegram |
 | Semua cron GitHub mati | Ping `freshness` ke healthchecks.io lewat secret opsional `HEALTHCHECK_URL` (**belum dipasang**) | Email/Telegram dari healthchecks.io |
-| Cron tidak jalan | Ringkasan harian (selalu dikirim, sukses maupun gagal) tidak masuk | Ketiadaan pesan |
+| Cron tidak jalan | Ringkasan mingguan (selalu dikirim, sukses maupun gagal) tidak masuk | Ketiadaan pesan |
 | Kualitas data | dbt tests: unik, not null, relationships, harga raw terparse (error); rentang harga wajar, lonjakan, kelengkapan nasional (warn) | Error: workflow `transform` gagal, publish dibatalkan, Telegram. Warn: tetap publish, ⚠️ di Telegram hanya bila jumlah barisnya bertambah dibanding build terakhir |
 
 `freshness` mengirim Telegram saat masalahnya baru, saat pulih, dan sebagai pengingat tiap 7 hari
@@ -202,10 +203,10 @@ kasus GitHub menonaktifkan cron setelah 60 hari tanpa aktivitas repo.
 | Risiko | Mitigasi |
 | --- | --- |
 | Endpoint PIHPS berubah/hilang | Validasi respons + alert; raw lama aman; dokumentasi endpoint |
-| BI menambah proteksi bot | User-Agent jujur, jeda 1,5 detik, backoff; cadangan runner di Indonesia |
-| Scheduled workflow nonaktif setelah 60 hari tanpa aktivitas repo | Freshness check + ringkasan harian; commit berkala |
+| BI menambah proteksi bot (**terjadi sejak 28 Des 2026**: runner GitHub ditolak) | User-Agent jujur, jeda 1,5 detik, 127 request/minggu, berhenti saat ditolak; minta izin BI. Tanpa proxy atau rotasi IP |
+| Scheduled workflow nonaktif setelah 60 hari tanpa aktivitas repo | Freshness check + ringkasan mingguan; commit berkala |
 | R2 > 10 GB | Raw gzip; dipantau |
-| Jadwal GitHub Actions terlambat berjam-jam (terukur ±9,5 jam, 2 Nov) | Dua jadwal extract (pagi ringan, sore penuh) di menit bukan :00; freshness bertoleransi 3 hari kerja & 30 jam; Telegram run sore jadi heartbeat; opsi scheduler eksternal |
+| Jadwal GitHub Actions terlambat berjam-jam (terukur ±9,5 jam, 2 Nov) | Extract mingguan di menit bukan :00; freshness bertoleransi 8 hari kerja & 8 hari; Telegram run mingguan jadi heartbeat |
 | Kredit cloud habis 5 Nov | Kerjakan F1–F3 dulu; sisanya kuota paket |
 | Data aneh (Modern = Tradisional, NULL di 2017) | Cek di staging; dokumentasikan keterbatasan di web |
 
@@ -214,7 +215,8 @@ kasus GitHub menonaktifkan cron setelah 60 hari tanpa aktivitas repo.
 - [x] ~~Backfill kab/kota: kapan, dan perlukah daftar historis?~~ — diputuskan 3 Nov: jalan sekarang dengan daftar kondisi sekarang (lihat Log keputusan)
 - [ ] Warehouse tambahan untuk query ad-hoc: MotherDuck, BigQuery, atau cukup DuckDB + Parquet di R2?
 - [x] ~~Cron `extract` belum pernah terpicu~~ — terjawab 3 Nov: cron 2 Nov terpicu, hanya terlambat ±9,5 jam (lihat Log keputusan)
-- [ ] Keterlambatan cron: pantau seminggu dengan dua jadwal. Bila tetap terlambat > 6 jam setiap hari, pindah ke scheduler eksternal (`workflow_dispatch` dari cron-job.org/Cloudflare Worker, perlu token GitHub sebagai secret)
+- [x] ~~Keterlambatan cron: perlu scheduler eksternal?~~ — tidak relevan lagi sejak jadwal mingguan (30 Des)
+- [ ] Akses PIHPS: minta izin resmi ke BI (sertakan Support ID). Bila diizinkan, tentukan dari mana extract dijalankan (IP tetap yang didaftarkan) dan apakah jadwal kembali harian
 - [ ] Sumber nilai HET (beras, Minyakita, gula) dan tanggal berlakunya (seed `transform/seeds/het_komoditas.csv` siap, masih kosong)
 
 ## Log keputusan
@@ -277,3 +279,8 @@ kasus GitHub menonaktifkan cron setelah 60 hari tanpa aktivitas repo.
 | 26 Des 2026 | Situs memberi tanggal pada harga yang lebih tua dari harga lain di halaman yang sama; pembandingnya paling jauh tanggal acuan | Harga sampai 14 hari lalu tampil seperti harga hari ini (banyak di pasar modern). Tanpa batas tanggal acuan, satu provinsi yang melapor lebih awal membuat hampir semua provinsi tampak tertinggal |
 | 28 Des 2026 | Desain ulang "Simpel": satu angka & satu grafik per layar, font Host Grotesk, ECharts diganti SVG buatan sendiri, hanya mode terang | Tampilan lama dinilai generik dan padat; ECharts ±600 KB untuk kebutuhan yang cukup dengan SVG; dua tema menggandakan warna yang harus diuji kontrasnya |
 | 28 Des 2026 | Tren harga per bahan kembali ke halaman wilayah: 3 bulan (harian), 1 tahun dan seluruh riwayat (rata-rata bulanan) | Orang ingin tahu harga di daerahnya sendiri; serving wilayah hanya punya harga harian ±90 hari, jadi rentang panjang memakai rata-rata bulanan tanpa mengubah kontrak |
+| 30 Des 2026 | Extract satu request per komoditas (`GetGridDataKomoditas`), bukan per wilayah; mode lama tetap ada sebagai `--per wilayah` | Satu respons memuat nasional, provinsi, dan kab/kota: 685 → 127 request per run dengan data yang sama (4.002 harga dibandingkan, 0 beda). Mode lama jadi cadangan karena endpoint tidak resmi bisa berubah |
+| 30 Des 2026 | Jadwal extract mingguan (Minggu 15.23 WIB, 31 hari), menggantikan dua jadwal harian | Diputuskan pemilik project. Beban ke BI turun dari ±5.800 ke ±127 request/minggu. Harga harian tetap lengkap; yang hilang hanya jejak revisi di antara dua run. Ambang freshness, spanduk, dan teks situs menyesuaikan |
+| 30 Des 2026 | Penolakan firewall BI menghentikan run seketika; tanpa proxy, rotasi IP, atau penyamaran | 29 Des 56 percobaan dikirim untuk 7 request yang semuanya ditolak. Mengulang tidak membuka akses. Jalan keluarnya izin BI |
+| 30 Des 2026 | "Wilayah kosong" dihitung dari respons terhadap jumlah biasanya; nama kab/kota baru memicu satu `GetRefRegency` | Respons per komoditas tidak memuat wilayah tanpa data dan tidak memuat id. Mengambil 136 daftar kab/kota tiap run akan menggandakan jumlah request untuk daftar yang tidak berubah sejak 1 Nov |
+| 30 Des 2026 | Spanduk situs mengukur umur harga (tanggal acuan), bukan umur build | Saat extract gagal, transform & web tetap membangun ulang, sehingga spanduk lama tidak pernah muncul walau harganya basi (28-30 Des) |

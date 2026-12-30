@@ -27,7 +27,8 @@ gratis. Atribusi data selalu ke "PIHPS Nasional – Bank Indonesia".
   `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`,
   `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`.
 - **Sopan ke server PIHPS**: selalu lewat `PihpsClient` (jeda ≥ 1,5 detik, retry + backoff,
-  User-Agent jujur). Satu request per wilayah; rentang tanggal maksimal ±1 bulan per request.
+  User-Agent jujur). Satu request per komoditas; rentang tanggal maksimal ±1 bulan
+  per request. Halaman "Akses Ditolak" = berhenti, jangan dicoba ulang atau diakali.
 - **Data mentah tidak pernah diubah**: layer raw menyimpan respons API apa adanya.
 - **Definisi selesai** untuk tiap fase: PR terbuka, CI hijau, dibuktikan oleh run nyata di
   GitHub Actions (file ada di R2, pesan Telegram terkirim bila relevan), hasil & temuan data aneh
