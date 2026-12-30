@@ -41,8 +41,14 @@ def manifest_terbaru(store: Any, hari_ini: date) -> dict[str, Any] | None:
     return None
 
 
-def harga_janggal(store: Any, meta: dict[str, Any], sejak: date) -> list[dict[str, Any]]:
-    """Harga setelah `sejak` yang ditandai pencilan, paling jauh dari biasanya lebih dulu."""
+def harga_janggal(
+    store: Any, meta: dict[str, Any], sejak: date
+) -> tuple[list[dict[str, Any]], set[str]]:
+    """(harga setelah `sejak` yang ditandai pencilan, komoditas yang perubahannya tercemar).
+
+    Rata-rata nasional dari BI ikut memuat salah input daerah: 30 Des 2026 satu harga di Nunukan
+    (58.050, biasanya 17.300) mengubah beras super I dari +0,4% menjadi +2,5%. Tercemar = ada
+    pencilan di pasar tradisional pada tanggal acuan atau tanggal pembandingnya (>= 7 hari lalu)."""
     import duckdb
 
     acuan = date.fromisoformat(meta["tanggal_acuan"])
@@ -51,13 +57,13 @@ def harga_janggal(store: Any, meta: dict[str, Any], sejak: date) -> list[dict[st
     pasar = {p["id"]: p["slug"] for p in meta["jenis_pasar"]}
     with tempfile.TemporaryDirectory() as tmp:
         files = []
-        for tahun in range(sejak.year, acuan.year + 1):
+        for tahun in range(min(sejak, acuan - timedelta(days=30)).year, acuan.year + 1):
             for o in store.list_objects(f"{FAKTA_PREFIX}/tahun={tahun}/"):
                 path = Path(tmp) / f"{len(files)}.parquet"
                 store.download_file(o["Key"], str(path))
                 files.append(path.as_posix())
         if not files:
-            return []
+            return [], set()
         with duckdb.connect() as con:
             rows = con.execute(
                 """
@@ -71,7 +77,22 @@ def harga_janggal(store: Any, meta: dict[str, Any], sejak: date) -> list[dict[st
                 """,
                 [files, sejak],
             ).fetchall()
-    return [
+            tercemar = con.execute(
+                """
+                with f as (
+                    select * from read_parquet(?, hive_partitioning = false)
+                    where jenis_pasar_id = 1
+                ),
+                pembanding as (
+                    select max(tanggal) as tanggal from f
+                    where kode_wilayah = 'nasional' and tanggal <= ?
+                )
+                select distinct komoditas_id from f
+                where is_outlier and (tanggal = ? or tanggal = (select tanggal from pembanding))
+                """,
+                [files, acuan - timedelta(days=7), acuan],
+            ).fetchall()
+    janggal = [
         {
             "bahan": nama_bahan(bahan[k], awal_kalimat=False),
             "wilayah": wilayah[w],
@@ -82,6 +103,7 @@ def harga_janggal(store: Any, meta: dict[str, Any], sejak: date) -> list[dict[st
         for k, w, p, harga, median in rows
         if k in bahan and w in wilayah  # tanpa kategori & rata-rata provinsi yang ikut tercemar
     ]
+    return janggal, {k for (k,) in tercemar}
 
 
 def susun(store: Any, hari_ini: date, *, jadwal: bool) -> tuple[Pesan | None, str]:
@@ -104,15 +126,15 @@ def susun(store: Any, hari_ini: date, *, jadwal: bool) -> tuple[Pesan | None, st
 
     sejak = date.fromisoformat(terakhir or acuan) - timedelta(days=0 if terakhir else 7)
     try:
-        janggal = harga_janggal(store, meta, sejak)
+        janggal, tercemar = harga_janggal(store, meta, sejak)
     except Exception:  # noqa: BLE001 - hanya pelengkap; kabar harga tetap dikirim
         log.exception("harga janggal tidak terbaca")
-        janggal = []
+        janggal, tercemar = [], set()
     kurang = None
     if manifest and manifest["summary"]["failed"]:
         kurang = (manifest["summary"]["failed"], manifest["summary"]["requests_total"])
     nasional = store.get_json("serving/wilayah/nasional.json")
-    return kabar_harga(meta, nasional, janggal=janggal, kurang=kurang), acuan
+    return kabar_harga(meta, nasional, janggal=janggal, tercemar=tercemar, kurang=kurang), acuan
 
 
 def main(argv: list[str] | None = None) -> int:

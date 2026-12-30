@@ -172,9 +172,11 @@ def kabar_harga(
     nasional: dict[str, Any],
     *,
     janggal: list[dict[str, Any]] = (),
+    tercemar: Collection[str] = (),
     kurang: tuple[int, int] | None = None,
 ) -> Pesan:
     """Bahan yang paling turun & naik. `janggal`: harga baru yang ditandai pencilan;
+    `tercemar`: komoditas yang rata-rata nasionalnya terpengaruh pencilan, tidak masuk daftar;
     `kurang`: (gagal, total) pengambilan bila tidak semuanya berhasil."""
     nama = {k["id"]: k["nama"] for k in meta["komoditas"] if k["tipe"] != "kategori"}
     pasar = next(p for p in meta["jenis_pasar"] if p["id"] == 1)
@@ -185,6 +187,8 @@ def kabar_harga(
         for t in p["terkini"]
         if t["komoditas_id"] in nama and t["is_aktif"] and t["perubahan_pct_7h"] is not None
     ]
+    ragu = [r for r in rows if r[1]["komoditas_id"] in tercemar and abs(r[0]) >= AMBANG_PCT]
+    rows = [r for r in rows if r not in ragu]
     turun = sorted((r for r in rows if r[0] <= -AMBANG_PCT), key=lambda r: r[0])
     naik = sorted((r for r in rows if r[0] >= AMBANG_PCT), key=lambda r: -r[0])
 
@@ -205,7 +209,7 @@ def kabar_harga(
     tenang = len(rows) - len(turun) - len(naik)
     batas = f"{AMBANG_PCT:.1f}%".replace(".", ",")
     if not turun and not naik:
-        bagian.append(f"Semua bahan berubah kurang dari {batas}.")
+        bagian.append(f"{'Semua bahan' if not ragu else 'Bahan lain'} berubah kurang dari {batas}.")
     elif tenang:
         bagian.append(f"{tenang} bahan lain berubah kurang dari {batas}.")
 
@@ -217,6 +221,14 @@ def kabar_harga(
         )
     if len(janggal) > 2:
         bagian.append(f"⚠️ {len(janggal) - 2} harga lain juga tampak janggal.")
+    if ragu:
+        daftar = gabung(
+            f"{nama_bahan(nama[t['komoditas_id']], awal_kalimat=False)} ({persen(pct)})"
+            for pct, t in ragu
+        )
+        bagian.append(
+            f"⚠️ Tidak masuk daftar: {esc(daftar)}. Rata-rata nasionalnya terpengaruh harga janggal."
+        )
     if kurang:
         bagian.append(
             f"⚠️ Sebagian harga belum masuk ({kurang[0]} dari {kurang[1]} pengambilan gagal). "

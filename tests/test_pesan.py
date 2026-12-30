@@ -203,9 +203,30 @@ def test_odd_prices_come_from_new_dates_only(store, tmp_path):
     pesan, _ = kabar.susun(store, MINGGU, jadwal=True)
     teks = utama(pesan)
     assert teks.count("Harga janggal") == 1
+    assert "Naik" in teks  # pencilan hanya di pasar modern, rata-rata tradisional tidak terpengaruh
     assert (
         "beras medium I di Kota A & B (pasar modern) Rp160.000, biasanya sekitar Rp15.000" in teks
     )
+
+
+@pytest.mark.parametrize("hari", ["2026-12-30", "2026-12-23"])  # acuan, atau pembandingnya
+def test_national_average_skewed_by_typo_is_not_reported_as_a_rise(store, tmp_path, hari):
+    """30 Des 2026: 58.050 di Nunukan membuat beras super I nasional tampak naik 2,5%."""
+    duckdb = pytest.importorskip("duckdb")
+    duckdb.sql(
+        f"""
+        select * from (values
+            (date '2026-12-23', 'com_3', 'nasional', 1, 18250, false, 18250),
+            (date '2026-12-30', 'com_3', 'nasional', 1, 18700, false, 18250),
+            (date '{hari}', 'com_3', 'kab-1', 1, 58050, true, 17300)
+        ) as t(tanggal, komoditas_id, kode_wilayah, jenis_pasar_id, harga, is_outlier,
+               harga_median_sekitar)
+        """
+    ).write_parquet(str(tmp_path / "f.parquet"))
+    store.obj[f"{kabar.FAKTA_PREFIX}/tahun=2026/data_0.parquet"] = "f.parquet"
+    teks = utama(kabar.susun(store, MINGGU, jadwal=True)[0])
+    assert "Naik" not in teks and "Tidak masuk daftar: beras medium I (+2,0%)" in teks
+    assert ("Harga janggal" in teks) is (hari == "2026-12-30")
 
 
 # --------------------------------------------------------------------- masalah
