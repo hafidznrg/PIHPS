@@ -2,7 +2,8 @@
 
 Raw zone PIHPS (JSON.gz + manifest) → **staging** → **marts**, semuanya Parquet di R2.
 Dijalankan oleh `python -m pihps.transform` (lihat docstring modul) dan workflow
-[`transform`](../.github/workflows/transform.yml) setelah `extract`/`backfill` selesai.
+[`transform`](../.github/workflows/transform.yml) tiap Minggu 18.17 WIB (setelah extract di VPS) dan
+setelah workflow `extract`/`backfill` selesai.
 
 ```bash
 uv run python -m pihps.transform run --source local --raw-dir data   # dev: raw di data/raw/pihps

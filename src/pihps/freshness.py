@@ -9,7 +9,7 @@ Membaca `marts/_build.json` (ditulis pihps.transform saat publish) dan memeriksa
    di luar libur nasional & cuti bersama (seed transform/seeds/hari_libur.csv), jadi libur
    panjang seperti Lebaran tidak memicu peringatan palsu.
 2. **Build basi**: build terakhir lebih tua dari `--max-build-age-hours` (default 192 = 8 hari),
-   artinya workflow transform (atau extract yang memicunya) tidak berjalan.
+   artinya workflow transform tidak berjalan.
 3. **Cakupan menyusut**, per jenis pasar: tanggal terakhir yang provinsinya cukup (>= 80% dari
    biasanya, lihat srv_cakupan_nasional) tertinggal lebih dari `--max-coverage-days` (default 10)
    hari kerja.
@@ -17,8 +17,9 @@ Membaca `marts/_build.json` (ditulis pihps.transform saat publish) dan memeriksa
    build itu sudah lebih dari 3 jam, atau situs tidak bisa dibuka.
 
 Ambang 1-3 mengikuti extract mingguan (Minggu): tepat sebelum run berikutnya data wajar berumur
-5-7 hari kerja, jadi alarm berbunyi beberapa hari setelah satu run terlewat. Run extract yang gagal
-sudah mengirim Telegram sendiri saat itu juga.
+5-7 hari kerja, jadi alarm berbunyi beberapa hari setelah satu run terlewat. Transform
+punya jadwal sendiri, jadi VPS yang mati terlihat dari umur data, bukan umur build. Run extract
+yang gagal sudah mengirim Telegram sendiri saat itu juga.
 
 Dengan `--state`, masalah yang sama tidak dikirim setiap hari: Telegram berbunyi saat ada masalah
 baru, saat ada yang pulih, dan sebagai pengingat tiap 7 hari. Run tetap merah selama bermasalah.
@@ -218,7 +219,7 @@ def evaluate(
             res.add(
                 "build",
                 f"build basi: transform terakhir {res.build_age_hours} jam lalu "
-                f"(batas {max_build_age_hours} jam) — cek workflow extract/transform",
+                f"(batas {max_build_age_hours} jam) — cek workflow transform",
             )
     else:
         res.add("build", "waktu build tidak tercatat di _build.json")

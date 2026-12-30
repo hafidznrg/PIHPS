@@ -89,6 +89,9 @@ def test_weekly_schedule_defaults():
         "cakupan:1",
         "cakupan:2",
     ]
+    # transform tetap jalan sesuai jadwal walau VPS mati: ketahuan dari umur data
+    sunday_run["built_at"] = "2026-11-15T12:00:00+00:00"
+    assert problems(datetime(2026, 11, 19, 10, 47, tzinfo=UTC)) == ["data"]
 
 
 def test_holidays_are_not_business_days():

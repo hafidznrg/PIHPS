@@ -10,7 +10,7 @@ sampai visualisasi web yang mudah dipahami masyarakat umum.
 ## Arsitektur (rencana)
 
 ```
-GitHub Actions (cron mingguan)
+VPS Jakarta (cron mingguan)
   └─ extractor (Python/httpx) ──► R2 raw/      JSON asli, immutable, + manifest
         └─ dbt-duckdb         ──► R2 staging/  Parquet bersih, ter-dedup
                               ──► R2 marts/    model dimensional
@@ -50,10 +50,11 @@ uv run python -m pihps.extract --start 2017-06-01 --end 2017-12-31 \
 
 Exit code 1 bila ada wilayah yang gagal, silent failure (respons nasional pasar tradisional
 kosong, atau (gagal + kosong) / request harga > 10%), atau manifest gagal ditulis; 2 untuk
-argumen tidak valid. Workflow [`extract`](.github/workflows/extract.yml) berjalan
-setiap Minggu 15.23 WIB dan mengambil 31 hari terakhir dengan ±127 request (satu per komoditas
+argumen tidak valid. Extract berjalan di VPS Jakarta
+([`ops/vps-extract`](ops/vps-extract/README.md)) setiap Minggu 15.23 WIB dan mengambil 31 hari terakhir dengan ±127 request (satu per komoditas
 per jenis pasar); ringkasan Telegram selalu dikirim. Bila firewall BI menolak akses, run berhenti
-pada penolakan pertama (exit code 3).
+pada penolakan pertama (exit code 3). Workflow [`extract`](.github/workflows/extract.yml) kini
+hanya manual, karena BI menolak runner GitHub.
 
 Backfill historis: workflow [`backfill`](.github/workflows/backfill.yml) (manual) menjalankan
 matriks `jenis_pasar × tahun` secara berurutan lalu mengirim satu ringkasan ke Telegram.

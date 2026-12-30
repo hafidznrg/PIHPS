@@ -1,17 +1,10 @@
 name: extract
 
-# Extractor mingguan: PIHPS -> R2 raw/. Minggu sore, 31 hari terakhir s.d. hari ini (WIB), semua
-# jenis pasar dan wilayah: ±127 request (satu per komoditas per jenis pasar). Rentang 31 hari
-# menangkap revisi BI dan membuat satu run yang gagal masih tertutup 3 run berikutnya.
-#
-# Mingguan sejak Des 2026, sebelumnya dua kali sehari (±5.800 request/minggu): firewall BI
-# mulai menolak runner GitHub. Saat ditolak, extractor berhenti pada penolakan pertama dan
-# mengirim Telegram; jangan ditambah percobaan ulang (docs/PLAN.md, Log keputusan).
-# Ringkasan Telegram selalu dikirim, jadi ketiadaan pesan = cron tidak jalan.
-# Menit bukan :00 untuk menghindari puncak antrean jadwal GitHub.
+# Extractor PIHPS -> R2 raw/, hanya manual. Jadwal mingguannya berjalan di VPS Jakarta
+# (ops/vps-extract), karena firewall BI menolak runner GitHub sejak 28 Des 2026. Workflow ini
+# disimpan untuk saat BI mengizinkan runner lagi; selama masih ditolak, jangan dijalankan
+# berulang (docs/PLAN.md, Log keputusan).
 on:
-  schedule:
-    - cron: "23 8 * * 0" # Minggu 15.23 WIB
   workflow_dispatch:
     inputs:
       start:

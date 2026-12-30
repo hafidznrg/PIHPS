@@ -97,7 +97,8 @@ Satu komoditas untuk **semua wilayah** dalam satu respons. Dipakai halaman `.../
 Firewall BI membalas **HTTP 200** berisi halaman HTML "Akses Ditolak ... Support ID" ke runner
 GitHub. Pada 28 Des dua runner masing-masing lolos 9 request lalu ditolak; sejak 29 Des ditolak
 mulai request pertama, di beberapa region. Dari IP rumah di Indonesia dengan User-Agent yang sama,
-API tetap menjawab, jadi yang ditolak tampaknya IP cloud. `PihpsClient` mengenali halaman ini
+API tetap menjawab, begitu juga dari VPS Jakarta (`GetRefProvince`, 30 Des), jadi yang ditolak
+tampaknya jaringan runner GitHub. Extract mingguan pindah ke VPS itu (`ops/vps-extract`). `PihpsClient` mengenali halaman ini
 (`PihpsBlocked`) dan tidak mencoba ulang.
 
 `GetChartDaerah` memakai parameter yang sama dan dipakai untuk mode grafis.
@@ -106,7 +107,7 @@ API tetap menjawab, jadi yang ditolak tampaknya IP cloud. `PihpsClient` mengenal
 
 | Temuan | Implikasi |
 |---|---|
-| Runner GitHub (IP luar negeri) **bisa** mengakses API, HTTP 200 dalam < 1 detik | GitHub Actions layak dipakai sebagai scheduler; tidak perlu runner di Indonesia |
+| Runner GitHub (IP luar negeri) **bisa** mengakses API, HTTP 200 dalam < 1 detik | GitHub Actions layak dipakai sebagai scheduler; tidak perlu runner di Indonesia (**tidak berlaku lagi sejak 28 Des 2026**, lihat Pemblokiran) |
 | `GetRefPriceType` tanpa filter: 1 Pasar Tradisional, 2 Pasar Modern, 3 Pedagang Besar, 4 Produsen | Mapping `PRICE_TYPES` terkonfirmasi |
 | Data historis tersedia sejak **1 Juni 2017** (awal PIHPS), dengan sebagian nilai kosong di 2017 | Backfill mulai 2017-06-01; staging harus toleran terhadap NULL |
 | Rentang 1 bulan ≈ 1,5 detik; rentang **1 tahun timeout** (> 60 detik) | Backfill dipecah per bulan |
