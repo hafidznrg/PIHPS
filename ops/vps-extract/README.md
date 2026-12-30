@@ -52,7 +52,7 @@ karena repo ini publik dan pull request orang lain bisa menjalankan kode di serv
    bash ~/pihps/ops/vps-extract/setup.sh
    ```
 
-6. **Run pertama** (beberapa menit, ringkasannya masuk Telegram):
+6. **Run pertama** (beberapa menit; Telegram hanya berbunyi bila gagal):
 
    ```bash
    bash ~/pihps/ops/vps-extract/run.sh
@@ -67,9 +67,9 @@ karena repo ini publik dan pull request orang lain bisa menjalankan kode di serv
 - Rentang lain: `bash ops/vps-extract/run.sh --start 2026-12-01 --end 2026-12-31`.
 - Kode mengikuti `main` di setiap run, jadi siapa pun yang bisa push ke `main` bisa menjalankan
   kode di VPS ini.
-- Ringkasan Telegram dikirim di setiap run. Hari Minggu tanpa pesan = VPS atau cron mati; alarm
-  `freshness` menyusul setelah harga terbaru berumur lebih dari 8 hari kerja. Satu run yang
-  terlewat tertutup oleh run berikutnya.
-- **Bila VPS juga ditolak BI** ("⛔ Diblokir BI"), jangan diulang dan jangan mencari IP lain:
+- Run yang berhasil tidak mengirim pesan; kabar harga dikirim dari GitHub setelah situs terbit
+  (Minggu malam). Bila VPS mati, pesan malam itu berbunyi "Tidak ada pengambilan data minggu ini".
+  Satu run yang terlewat tertutup oleh run berikutnya.
+- **Bila VPS juga ditolak BI** ("⛔ BI menolak pengambilan data"), jangan diulang dan jangan mencari IP lain:
   tanyakan ke BI dengan Support ID di pesan itu. JISDOR memakai IP yang sama.
 - Copot: hapus baris bertanda `pihps-extract` lewat `crontab -e`, lalu cabut kunci R2-nya.

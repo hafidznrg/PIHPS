@@ -52,7 +52,8 @@ Exit code 1 bila ada wilayah yang gagal, silent failure (respons nasional pasar 
 kosong, atau (gagal + kosong) / request harga > 10%), atau manifest gagal ditulis; 2 untuk
 argumen tidak valid. Extract berjalan di VPS Jakarta
 ([`ops/vps-extract`](ops/vps-extract/README.md)) setiap Minggu 15.23 WIB dan mengambil 31 hari terakhir dengan ±127 request (satu per komoditas
-per jenis pasar); ringkasan Telegram selalu dikirim. Bila firewall BI menolak akses, run berhenti
+per jenis pasar). Setelah situs terbit, bot mengirim satu kabar harga ke Telegram; masalah dikirim
+saat terjadi. Bila firewall BI menolak akses, run berhenti
 pada penolakan pertama (exit code 3). Workflow [`extract`](.github/workflows/extract.yml) kini
 hanya manual, karena BI menolak runner GitHub.
 

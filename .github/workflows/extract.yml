@@ -87,5 +87,10 @@ jobs:
           URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           curl -sS -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
-            --data-urlencode "chat_id=${CHAT}" \
-            --data-urlencode "text=❌ Workflow ${GITHUB_WORKFLOW} gagal, timeout, atau dibatalkan sebelum manifest akhir ditulis (file yang sudah tercatat tetap dipakai): ${URL}" > /dev/null
+            --data-urlencode "chat_id=${CHAT}" --data-urlencode "parse_mode=HTML" \
+            --data-urlencode "text=<b>❌ Pengambilan harga terhenti</b>
+
+          <b>Berhenti di:</b> pengambilan data di GitHub
+          <b>Dampak:</b> harga di situs tidak berubah
+          <b>Yang perlu Anda lakukan:</b> buka run dan lihat langkah yang merah" \
+            --data-urlencode "reply_markup={\"inline_keyboard\":[[{\"text\":\"Lihat run\",\"url\":\"${URL}\"}]]}" > /dev/null

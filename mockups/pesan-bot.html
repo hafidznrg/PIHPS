@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup pesan bot PIHPS</title>
+<style>
+:root{--page:#f3f5f4;--ink:#17211d;--muted:#5b6963;--line:#d5ddd9;--chat:#cfdccb;--bubble:#fff;--text:#111;--time:#74827b;--link:#1f74b5;--quote:#e9f2f9;--btn:#ffffffb8;--btnink:#234;--accent:#1c6b4a}
+@media (prefers-color-scheme:dark){:root{--page:#121715;--ink:#e6ece9;--muted:#9caaa3;--line:#2c3632;--chat:#17231f;--bubble:#22302b;--text:#eef3f0;--time:#8fa098;--link:#74b9ee;--quote:#1b3040;--btn:#2b3b35;--btnink:#e6ece9;--accent:#6cc79c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 system-ui,"Segoe UI",Roboto,sans-serif}
+main{max-width:1240px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:28px;line-height:1.2;margin:0 0 6px;text-wrap:balance}
+.lead{margin:0 0 24px;color:var(--muted);max-width:68ch}
+.pilih{display:none}
+.kepala,.baris{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 16px}
+.kepala{position:sticky;top:0;z-index:2;background:var(--page);padding:12px 0;border-bottom:1px solid var(--line)}
+.kepala h2{font-size:18px;margin:0}.kepala p{margin:2px 0 0;font-size:14px;color:var(--muted)}
+section{padding:26px 0 6px}
+section h3{font-size:17px;margin:0}
+section>p{margin:2px 0 12px;font-size:14px;color:var(--muted);max-width:75ch}
+.chat{background:var(--chat);border-radius:12px;padding:14px 12px;min-width:0}
+.pesan{background:var(--bubble);color:var(--text);border-radius:4px 14px 14px 14px;padding:8px 12px 6px;font-size:15px;line-height:1.42;max-width:340px;overflow-wrap:anywhere;white-space:pre-line}
+.pesan a{color:var(--link);text-decoration:none}
+.jam{display:block;text-align:right;font-size:12px;color:var(--time);line-height:1.2;margin-top:2px}
+.pesan details{white-space:pre-line;background:var(--quote);border-left:3px solid var(--link);border-radius:4px;padding:5px 9px;margin:8px 0 2px;font-size:14px}
+.pesan summary{cursor:pointer;color:var(--link);font-weight:600}
+summary:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tombol{display:flex;gap:4px;max-width:340px;margin-top:4px}
+.tombol span{flex:1;text-align:center;background:var(--btn);color:var(--btnink);border-radius:8px;padding:8px 6px;font-size:14px;font-weight:600}
+.lama{margin-top:12px;font-size:14px}
+.lama>summary{cursor:pointer;color:var(--accent);font-weight:600;padding:6px 0}
+.lama .pesan{max-width:560px}
+@media (max-width:860px){
+ .kepala{display:block;padding:10px 0}.kepala>div:not(.pilih){display:none}
+ .pilih{display:flex;gap:6px}
+ .pilih button{flex:1;min-height:44px;font:600 14px/1.2 inherit;font-family:inherit;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--ink);padding:6px}
+ .pilih button[aria-pressed=true]{background:var(--accent);color:var(--page);border-color:var(--accent)}
+ .baris{display:block}.baris .chat{display:none}
+ [data-v=A] .chat.A,[data-v=B] .chat.B,[data-v=C] .chat.C{display:block}
+}
+</style>
+</head>
+<body>
+<main data-v="B">
+<h1>Pesan bot PIHPS: tiga variasi</h1>
+<p class="lead">Isi pesan "berhasil" memakai data run 30 Desember 2026. Situasi lain adalah contoh. Yang dipakai: C untuk kabar mingguan, B untuk masalah. Pesan yang dipakai sekarang ada di bawah tiap situasi.</p>
+<div class="kepala">
+  <div><h2>A. Singkat</h2><p>Status dan akibatnya, maksimal tiga baris</p></div>
+  <div><h2>B. Poin utama</h2><p>Fakta penting berlabel, detail teknis dilipat</p></div>
+  <div><h2>C. Kabar harga</h2><p>Harga lebih dulu, untuk grup yang bukan tim teknis</p></div>
+  <div class="pilih" role="group" aria-label="Pilih variasi"><button data-p="A">A. Singkat</button><button data-p="B">B. Poin utama</button><button data-p="C">C. Kabar harga</button></div>
+</div>
+<div id="isi"></div>
+</main>
+<script>
+const situs=["Buka situs"], run=["Lihat run"];
+const S=[
+{j:"Berhasil",d:"Satu pesan setelah harga tayang. Sekarang ada dua: setelah pengambilan dan setelah transformasi.",jam:"18.31",
+A:["✅ <b>Harga pangan sudah diperbarui</b>\nData sampai Rabu, 30 Desember 2026.",situs],
+B:[`✅ <b>Harga pangan sudah diperbarui</b>
+
+<b>Data sampai:</b> Rabu, 30 Des 2026
+<b>Harga baru:</b> 34.986
+<b>Pengambilan:</b> 127 dari 127 berhasil
+<b>Berikutnya:</b> Minggu, 3 Jan 2027
+<details><summary>Detail teknis</summary>Pengambilan 3,5 menit, transformasi 3,3 menit
+105 tes lolos, 2 peringatan lama
+Total 27.483.399 harga sejak Juni 2017</details>`,situs],
+C:[`🛒 <b>Harga pangan per 30 Desember 2026</b>
+Dibanding minggu lalu:
+
+🔻 <b>Turun</b>
+Cabai merah keriting Rp90.750 (−6,8%)
+Cabai merah besar Rp81.550 (−4,3%)
+
+🔺 <b>Naik</b>
+Beras super I Rp18.700 (+2,5%)
+Gula lokal Rp20.200 (+1,5%)
+
+17 bahan lain berubah kurang dari 1,5%.
+
+<i>Per kg, rata-rata nasional di pasar tradisional. Sumber: PIHPS Nasional – Bank Indonesia</i>`,["Semua harga","Harga di daerah saya"]],
+L:[`<b>✅ PIHPS extract 20261230T140114 (success)</b>
+Rentang 2026-11-30 → 2026-12-30
+127/127 request OK, 0 gagal, 12740 record, 213.0s
+Harga: 124 request, kosong {'nasional': 0, 'provinsi': 2, 'kabkota': 11}, rasio gagal+kosong 2.4%
+Kab/kota: {'pasar_tradisional': 110, 'pasar_modern': 76, 'pedagang_besar': 73, 'produsen': 136}
+Manifest: r2://pihps/raw/pihps/_manifests/ingest_date=2026-12-30/run_id=20261230T140114/_manifest.json`,
+`<b>⚠️ PIHPS transform (sukses)</b>
+Sync raw: 201 manifest, 99039 file (127 baru, 98912 cache, 0 hilang), 12.2s
+dbt build 198.2s: {'success': 27, 'pass': 78, 'warn': 2}
+Staging: 28,322,411 baris (27,483,399 berharga), 2017-06-01 → 2026-12-30, 205 wilayah; fakta 27,483,399 baris; 252,971 sel direvisi
+⚠️ assert_lonjakan_harga_harian: 1635 baris (+1 sejak build terakhir)
+Peringatan lama tidak bertambah: 1 tes
+Publish R2: 373 file (137.9 MB), 0 basi dihapus
+Serving: 241 file JSON, 20265 KB, terbesar 184 KB, acuan 2026-12-30`]},
+{j:"Berhasil, ada harga yang perlu dicek",d:"Menyebut harga yang janggal, bukan nama tesnya.",jam:"18.31",
+A:["⚠️ <b>Harga pangan diperbarui, 1 harga janggal</b>\nBawang putih di Kota Contoh naik dari Rp38.000 ke Rp380.000. Kemungkinan salah input di sumber.",situs],
+B:[`⚠️ <b>Harga diperbarui, 1 harga perlu dicek</b>
+
+<b>Harga:</b> bawang putih, Kota Contoh
+<b>Perubahan:</b> Rp38.000 → Rp380.000 dalam sehari
+<b>Dugaan:</b> salah input di sumber
+<b>Data sampai:</b> Rabu, 30 Des 2026
+
+Tidak perlu tindakan. Harga ini ditandai sebagai pencilan.
+<details><summary>Detail teknis</summary>assert_lonjakan_harga_harian: 1.635 baris (+1)</details>`,["Buka situs","Lihat run"]],
+C:[`🛒 <b>Harga pangan per 30 Desember 2026</b>
+<i>(daftar harga seperti di atas)</i>
+
+⚠️ Satu harga tampak janggal: bawang putih di Kota Contoh, Rp380.000 per kg. Kemungkinan salah input di sumber.`,["Semua harga"]],
+L:["Digabung di pesan transformasi: “⚠️ assert_lonjakan_harga_harian: 1635 baris (+1 sejak build terakhir)”"]},
+{j:"Ditolak BI",d:"Yang penting: situs tetap jalan, jangan diulang, dan apa yang harus dibawa ke BI.",jam:"15.24",
+A:["⛔ <b>BI menolak pengambilan data</b>\nSitus tetap tayang dengan harga 30 Desember. Jangan jalankan ulang; hubungi BI dengan ID 1234567890."],
+B:[`⛔ <b>BI menolak pengambilan data</b>
+
+<b>Dampak:</b> harga di situs tetap per 30 Des 2026
+<b>Yang dilakukan bot:</b> berhenti, tidak mencoba lagi
+<b>Yang perlu Anda lakukan:</b> hubungi BI dengan Support ID ini, jangan jalankan ulang
+<b>Support ID:</b> 1234567890
+
+Dicoba lagi otomatis Minggu, 10 Jan 2027.`],
+C:[`⛔ <b>Harga minggu ini belum bisa diperbarui</b>
+Bank Indonesia menolak akses bot ke data PIHPS. Situs masih menampilkan harga 30 Desember 2026.
+
+<b>Untuk pengelola:</b> hubungi BI dengan Support ID 1234567890. Jangan jalankan ulang.`,situs],
+L:[`<b>❌ PIHPS extract 20270103T152301 (failed)</b>
+⛔ Diblokir BI: run berhenti pada penolakan pertama, coba lagi di jadwal
+Rentang 2026-12-04 → 2027-01-03
+0/1 request OK, 1 gagal, 0 record, 1.2s
+Harga: 0 request, kosong {}, rasio gagal+kosong 0.0%
+• ref_price_type  nasional=all: diblokir: Akses Ditolak, Support ID 1234567890
+Manifest: r2://pihps/raw/pihps/_manifests/…`]},
+{j:"Sebagian gagal",d:"Data yang berhasil tetap dipakai, jadi pesannya menyebut apa yang kurang.",jam:"18.33",
+A:["⚠️ <b>Harga diperbarui, sebagian belum masuk</b>\n4 dari 127 pengambilan gagal: cabai di pasar modern. Diambil lagi otomatis Minggu depan.",situs],
+B:[`⚠️ <b>Harga diperbarui, sebagian belum masuk</b>
+
+<b>Berhasil:</b> 123 dari 127 pengambilan
+<b>Belum masuk:</b> 4 jenis cabai di pasar modern
+<b>Penyebab:</b> server BI tidak menjawab
+<b>Dampak:</b> harga itu masih memakai data minggu lalu
+
+Diambil lagi otomatis Minggu, 10 Jan 2027.
+<details><summary>Detail teknis</summary>com_13, com_14, com_15, com_16: HTTP 503 setelah 4 percobaan</details>`,["Buka situs","Lihat run"]],
+C:[`🛒 <b>Harga pangan per 3 Januari 2027</b>
+<i>(daftar harga seperti di atas)</i>
+
+⚠️ Harga cabai di pasar modern belum masuk karena server BI terganggu. Diambil lagi Minggu depan.`,["Semua harga"]],
+L:[`<b>❌ PIHPS extract 20270103T152301 (failed)</b>
+Rentang 2026-12-04 → 2027-01-03
+123/127 request OK, 4 gagal, 12310 record, 412.8s
+Harga: 124 request, kosong {'nasional': 0, 'provinsi': 2, 'kabkota': 11}, rasio gagal+kosong 13.7%
+• grid_komoditas pasar_modern komoditas=com_13: HTTP 503 …
+• grid_komoditas pasar_modern komoditas=com_14: HTTP 503 …`]},
+{j:"Harga sudah lama tidak diperbarui",d:"Alarm harian. Dikirim saat masalah baru muncul, lalu diingatkan tiap 7 hari.",jam:"17.52",
+A:["🔴 <b>Harga sudah 9 hari kerja tidak diperbarui</b>\nTerakhir 30 Desember. Cek apakah VPS masih menyala."],
+B:[`🔴 <b>Harga sudah lama tidak diperbarui</b>
+
+<b>Harga terakhir:</b> Rabu, 30 Des 2026 (9 hari kerja lalu)
+<b>Kemungkinan:</b> VPS atau jadwalnya mati
+<b>Yang perlu Anda lakukan:</b> masuk ke VPS, lihat ~/pihps-extract.log
+
+Diingatkan lagi dalam 7 hari bila belum pulih.`,run],
+C:[`🔴 <b>Harga di situs sudah lama</b>
+Harga terakhir 30 Desember 2026, 9 hari kerja lalu. Harga di pasar mungkin sudah berbeda.
+
+<b>Untuk pengelola:</b> cek VPS, kemungkinan jadwalnya mati.`],
+L:[`<b>⚠️ PIHPS freshness: perlu dicek</b>
+Harga terbaru (nasional, tradisional): 2026-12-30 (9 hari kerja lalu)
+Build terakhir: 71.2 jam lalu
+• data basi: harga nasional pasar tradisional terbaru 2026-12-30 (9 hari kerja lalu, batas 8)`]},
+{j:"Sudah pulih",d:"Menutup alarm sebelumnya.",jam:"17.49",
+A:["✅ <b>Sudah normal lagi</b>\nHarga di situs kini sampai Jumat, 15 Januari 2027."],
+B:[`✅ <b>Pembaruan harga sudah normal lagi</b>
+
+<b>Data sampai:</b> Jumat, 15 Jan 2027
+<b>Masalah sebelumnya:</b> harga lama tidak diperbarui`,situs],
+C:["✅ <b>Harga kembali diperbarui</b>\nSitus sekarang menampilkan harga 15 Januari 2027.",situs],
+L:[`<b>✅ PIHPS freshness: data segar</b>
+Harga terbaru (nasional, tradisional): 2027-01-15 (1 hari kerja lalu)
+Build terakhir: 5.3 jam lalu`]},
+{j:"Proses berhenti di tengah jalan",d:"Kegagalan teknis: pengambilan di VPS, transformasi, atau penerbitan situs.",jam:"18.40",
+A:["❌ <b>Situs gagal diperbarui</b>\nVersi lama tetap tayang dengan harga 30 Desember.",run],
+B:[`❌ <b>Situs gagal diperbarui</b>
+
+<b>Berhenti di:</b> penerbitan situs
+<b>Dampak:</b> versi lama tetap tayang, harga per 30 Des 2026
+<b>Yang perlu Anda lakukan:</b> buka run dan lihat langkah yang merah`,run],
+C:[`❌ <b>Harga baru belum tampil di situs</b>
+Datanya sudah diambil, tetapi situs gagal diterbitkan. Situs masih menampilkan harga 30 Desember 2026.
+
+<b>Untuk pengelola:</b> buka run untuk melihat penyebabnya.`,run],
+L:["❌ Build situs gagal, timeout, atau dibatalkan (kontrak data/smoke test): https://github.com/hafidznrg/PIHPS/actions/runs/…"]}
+];
+const pesan=(t,jam)=>`<div class="pesan">${t}<span class="jam">${jam}</span></div>`;
+const tombol=b=>b?`<div class="tombol">${b.map(x=>`<span>${x}</span>`).join("")}</div>`:"";
+document.getElementById("isi").innerHTML=S.map(s=>`<section><h3>${s.j}</h3><p>${s.d}</p><div class="baris">${["A","B","C"].map(v=>`<div class="chat ${v}">${pesan(s[v][0],s.jam)}${tombol(s[v][1])}</div>`).join("")}</div><details class="lama"><summary>Lihat pesan sekarang</summary><div class="chat">${s.L.map(l=>pesan(l,s.jam)).join("<br>")}</div></details></section>`).join("");
+const m=document.querySelector("main"), bs=document.querySelectorAll("[data-p]");
+const set=v=>{m.dataset.v=v;bs.forEach(b=>b.setAttribute("aria-pressed",b.dataset.p===v))};
+bs.forEach(b=>b.onclick=()=>set(b.dataset.p)); set("B");
+</script>
+</body>
+</html>

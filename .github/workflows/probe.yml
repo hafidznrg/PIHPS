@@ -54,5 +54,10 @@ jobs:
           URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           curl -sS -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
-            --data-urlencode "chat_id=${CHAT}" \
-            --data-urlencode "text=❌ Workflow ${GITHUB_WORKFLOW} gagal, timeout, atau dibatalkan: ${URL}" > /dev/null
+            --data-urlencode "chat_id=${CHAT}" --data-urlencode "parse_mode=HTML" \
+            --data-urlencode "text=<b>❌ Uji akses PIHPS gagal</b>
+
+          <b>Berhenti di:</b> workflow probe
+          <b>Dampak:</b> tidak ada; ini hanya pengujian
+          <b>Yang perlu Anda lakukan:</b> buka run dan lihat langkah yang merah" \
+            --data-urlencode "reply_markup={\"inline_keyboard\":[[{\"text\":\"Lihat run\",\"url\":\"${URL}\"}]]}" > /dev/null

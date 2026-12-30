@@ -46,7 +46,7 @@ from typing import Any
 import httpx
 
 from pihps.config import TZ_WIB
-from pihps.extract import to_telegram_html
+from pihps.pesan import pesan_freshness, pesan_freshness_error
 
 log = logging.getLogger("freshness")
 
@@ -296,7 +296,8 @@ def main(argv: list[str] | None = None) -> int:
             check_site(res, meta, site_meta, now)
     except Exception as exc:  # noqa: BLE001 - tidak bisa memeriksa = juga harus terdengar
         log.exception("freshness check gagal")
-        report = f"❌ PIHPS freshness: tidak bisa diperiksa\n{type(exc).__name__}: {exc}"[:500]
+        galat = f"{type(exc).__name__}: {exc}"[:500]
+        report = f"❌ PIHPS freshness: tidak bisa diperiksa\n{galat}"
         code = EXIT_ERROR
         res = None
     else:
@@ -304,6 +305,7 @@ def main(argv: list[str] | None = None) -> int:
         code = EXIT_OK if res.ok else EXIT_STALE
 
     changed = code != EXIT_OK
+    recovered: list[str] = []
     if args.state and res is not None:
         try:
             if store.list_objects(STATE_KEY):
@@ -318,7 +320,18 @@ def main(argv: list[str] | None = None) -> int:
     print(report)
     if args.notify == "always" or (args.notify == "failure" and changed):
         try:
-            if send_telegram(to_telegram_html(report)) and args.state and res is not None:
+            if res is None:
+                pesan = pesan_freshness_error(galat)
+            else:
+                pesan = pesan_freshness(
+                    res.keys,
+                    res.problems,
+                    harga_terakhir=res.latest_date,
+                    lag=res.lag_business_days,
+                    pulih=recovered,
+                )
+            sent = send_telegram(pesan.teks, tombol=pesan.tombol)
+            if sent and args.state and res is not None:
                 store.put_json(STATE_KEY, {"keys": res.keys, "notified_at": now.isoformat()})
         except Exception as exc:  # noqa: BLE001
             log.error("notifikasi Telegram gagal: %s", type(exc).__name__)

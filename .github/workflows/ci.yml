@@ -34,7 +34,7 @@ jobs:
       - name: Runtime minimum
         run: |
           uv sync --frozen --no-default-groups
-          for m in extract backfill probe freshness notify storage; do
+          for m in extract backfill probe freshness notify storage pesan kabar; do
             uv run --no-sync python -c "import pihps.$m"
           done
           uv run --no-sync python -m pihps.extract --help > /dev/null
